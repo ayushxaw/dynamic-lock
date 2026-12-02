@@ -4,6 +4,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import fcntl
+import getpass
 import json
 import os
 from pathlib import Path
@@ -21,7 +22,8 @@ except (ImportError, ValueError):
     raise SystemExit(1)
 
 from dynamic_lock_bluetooth import ConnectionSensor, Sample, SensorError, select_target, select_paired_phone
-from dynamic_lock_config import ConfigError, read_config, save_gsconnect_selection, save_bluetooth_selection
+from dynamic_lock_config import ConfigError, read_config, save_gsconnect_selection, save_bluetooth_selection, save_companion_selection
+from dynamic_lock_companion import CompanionSensor
 from dynamic_lock_desktop import Desktop, lock_settings_problem
 from dynamic_lock_gsconnect import GSConnectSensor, select_phone, SERVICE as GSCONNECT, PATH as GSCONNECT_PATH, DEVICE as GSCONNECT_DEVICE, NM, NM_PATH
 from dynamic_lock_state import PresenceMachine
@@ -129,6 +131,9 @@ class Monitor:
             self.target = GSConnectSensor(self.desktop.bus, self.system_bus,
                 config.get('GSCONNECT_DEVICE_ID', ''), config.get('GSCONNECT_DEVICE_NAME', ''))
             self.worker = RadioWorker(self.target)
+        elif self.backend == 'companion':
+            self.target = CompanionSensor(self.system_bus, config['COMPANION_KEY'])
+            self.worker = RadioWorker(self.target)
         else:
             self.target = BluezTarget(self.system_bus, config['PHONE_ADDRESS'])
             self.worker = RadioWorker(ConnectionSensor(self.target))
@@ -198,8 +203,29 @@ class Monitor:
                           or 'Blocked' in changed or 'Blocked' in invalid)))
             if relevant:
                 self.invalidate('Bluetooth adapter or pairing changed; fresh arming required.')
-        elif target and name == 'InterfacesRemoved' and values[0] in (target.device_path, target.adapter_path):
-            self.invalidate('Bluetooth adapter or pairing removed; fresh arming required.')
+        elif target and name == 'InterfacesRemoved':
+            removed_path, interfaces = values
+            if ((removed_path == target.device_path and DEVICE in interfaces) or
+                    (removed_path == target.adapter_path and ADAPTER in interfaces)):
+                self.invalidate('Bluetooth adapter or pairing removed; fresh arming required.')
+
+    def _companion_changed(self, _bus, _sender, path, _iface, name, parameters):
+        values = parameters.unpack()
+        if name == 'NameOwnerChanged':
+            self.invalidate('BlueZ restarted; fresh Android beacons required.')
+        elif name == 'InterfacesAdded':
+            self.target.observe(values[0], values[1].get(DEVICE, {}))
+        elif name == 'InterfacesRemoved':
+            if values[0] == self.target.adapter and ADAPTER in values[1]:
+                self.invalidate('BLE adapter removed; fresh arming required.')
+        else:
+            interface, changed, invalid = values
+            if interface == DEVICE:
+                self.target.observe(path, changed)
+            elif interface == ADAPTER and path == self.target.adapter and (
+                    changed.get('Powered') is False or changed.get('Discovering') is False or
+                    'Powered' in invalid or 'Discovering' in invalid):
+                self.invalidate('Local BLE scan interrupted; fresh arming required.')
 
     def _gsconnect_changed(self, _bus, _sender, path, _iface, name, parameters):
         values = parameters.unpack()
@@ -243,7 +269,7 @@ class Monitor:
         self.next_sample = now + delay if self.faults else max(self.next_sample, now)
         self.inhibited = sample.reason if sample.kind == 'unknown' else ''
         if self.dry_run:
-            signal = f'; connection RSSI={sample.rssi}' if self.backend == 'bluetooth' else ''
+            signal = f'; RSSI={sample.rssi}' if sample.rssi is not None else ''
             self.log(f'Sample: {sample.kind}{signal}; {sample.reason}')
         self._decide()
         self._status()
@@ -318,6 +344,7 @@ class Monitor:
                   'backend': self.backend,
                   'updated_at': time.time(), 'state': state, 'sensor': self.health,
                   'signal_units': ('GSConnect connection (no distance measurement)' if self.backend == 'gsconnect' else
+                                   'Android BLE advertisement RSSI (dBm)' if self.backend == 'companion' else
                                    'Classic connection RSSI (relative range, not dBm)'),
                   'raw_rssi': self.machine.raw, 'median_rssi': self.machine.filtered,
                   'reading_age_seconds': None if self.machine.last_sample_at is None else
@@ -372,6 +399,12 @@ class Monitor:
             for signal_name in ('InterfacesAdded', 'InterfacesRemoved'):
                 subscribe(GSCONNECT, OBJECT_MANAGER, signal_name, GSCONNECT_PATH, self._gsconnect_changed, bus=self.desktop.bus)
             subscribe(NM, PROPERTIES, 'PropertiesChanged', NM_PATH, self._gsconnect_changed)
+        elif self.backend == 'companion':
+            subscribe('org.freedesktop.DBus', 'org.freedesktop.DBus', 'NameOwnerChanged',
+                      '/org/freedesktop/DBus', self._companion_changed, BLUEZ)
+            subscribe(BLUEZ, PROPERTIES, 'PropertiesChanged', None, self._companion_changed)
+            for event in ('InterfacesAdded', 'InterfacesRemoved'):
+                subscribe(BLUEZ, OBJECT_MANAGER, event, None, self._companion_changed)
         else:
             subscribe('org.freedesktop.DBus', 'org.freedesktop.DBus', 'NameOwnerChanged',
                       '/org/freedesktop/DBus', self._bluez_changed, BLUEZ)
@@ -423,6 +456,11 @@ def doctor(config):
     print('GNOME lock-state API: ' + ('available' if results['active'] is not None else 'unavailable'))
     system_bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
     backend = config['BACKEND']
+    if backend == 'companion':
+        if problem or None in results.values():
+            return 1
+        print('Checking Android BLE advertisements for 20 seconds. Keep the companion running nearby.')
+        return Monitor(config, dry_run=True, duration=20).start()
     sensor = (GSConnectSensor(desktop.bus, system_bus, config['GSCONNECT_DEVICE_ID'], config['GSCONNECT_DEVICE_NAME'])
               if backend == 'gsconnect' else ConnectionSensor(BluezTarget(system_bus, config['PHONE_ADDRESS'])))
     try:
@@ -456,13 +494,14 @@ def main():
     modes.add_argument('--probe', action='store_true')
     modes.add_argument('--check-config', action='store_true')
     modes.add_argument('--setup', action='store_true', help='select a paired phone for the configured backend and save its identity privately')
+    modes.add_argument('--setup-companion', action='store_true')
     parser.add_argument('--duration', type=int, default=0, help='dry-run duration in seconds (0 = until interrupted)')
     args = parser.parse_args()
     if args.duration < 0 or args.duration > 86400 or (args.duration and not (args.dry_run or args.probe)):
         parser.error('--duration requires --dry-run or --probe and must be 0..86400 seconds')
     os.umask(0o077)
     try:
-        config = read_config(args.config, require_phone=not (args.check_config or args.setup))
+        config = read_config(args.config, require_phone=not (args.check_config or args.setup or args.setup_companion))
         if args.check_config:
             print('Configuration syntax and permissions valid. No hardware check performed.')
             return 0
@@ -483,7 +522,18 @@ def main():
             lock_file.flush()
             if args.doctor:
                 return doctor(config)
+            if args.setup_companion:
+                if not sys.stdin.isatty():
+                    raise ConfigError('Run --setup-companion in an interactive terminal.')
+                try:
+                    save_companion_selection(args.config, getpass.getpass('Android setup key (hidden): ').strip())
+                except (EOFError, KeyboardInterrupt):
+                    raise ConfigError('Setup cancelled.') from None
+                print('Android companion selected. Run --dry-run to test proximity.')
+                return 0
             if args.setup:
+                if config['BACKEND'] == 'companion':
+                    raise ConfigError('Use --setup-companion for Android.')
                 if config['BACKEND'] == 'bluetooth':
                     bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
                     objects = bus.call_sync(BLUEZ, '/', OBJECT_MANAGER, 'GetManagedObjects', None, None,

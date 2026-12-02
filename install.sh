@@ -32,7 +32,7 @@ PY
 
 install -d -m 755 "$BIN_DIR" "$LIB_DIR" "$SYSTEMD_DIR"
 install -m 755 "$SCRIPT_DIR/dynamic_lock.sh" "$BIN_DIR/dynamic_lock.sh"
-for module in bluetooth config desktop gsconnect monitor state; do
+for module in bluetooth companion config desktop gsconnect monitor state; do
     install -m 644 "$SCRIPT_DIR/dynamic_lock_${module}.py" "$LIB_DIR/dynamic_lock_${module}.py"
 done
 rm -f "$LIB_DIR/dynamic_lock_monitor.js" "$LIB_DIR/dynamic_lock_state.js"
@@ -51,3 +51,4 @@ printf 'Installed with automatic locking DISABLED, including on upgrades.\n'
 printf 'Edit %s/config, then run:\n' "$CONFIG_DIR"
 printf '  %s/dynamic_lock.sh --setup\n  %s/dynamic_lock.sh --doctor\n  %s/dynamic_lock.sh --dry-run\n' "$BIN_DIR" "$BIN_DIR" "$BIN_DIR"
 printf 'After successful background/departure tests, activate with --enable.\n'
+printf 'For the Android app, use --setup-companion instead of --setup.\n'

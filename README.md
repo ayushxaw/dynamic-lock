@@ -2,7 +2,7 @@
 
 Lock your laptop after your paired phone moves out of Bluetooth range or its connection signal stays weak. A confirmed nearby return re-arms monitoring. **It never unlocks your session. Wi-Fi is irrelevant.**
 
-This is an app-free Bluetooth prototype of Windows-style Dynamic Lock for Ubuntu GNOME. It uses a live Bluetooth Classic connection, GNOME's idle monitor, and a systemd **user** service. No phone app, root service, or continuous Bluetooth discovery scan is required. The optional [GSConnect backend](docs/GSCONNECT.md) is available as a network-disconnect fallback; Bluetooth is the default.
+Dynamic Lock uses GNOME's idle monitor and a systemd **user** service. Try the [Android companion](android/README.md) if the app-free Bluetooth Classic connection is unreliable on your phone. The optional [GSConnect backend](docs/GSCONNECT.md) is a network-disconnect fallback.
 
 **Current status:** a tested prototype, with automated and live results in the verification record. Actual walk-away distance, phone-off behavior, and screen-off stability must be distinguished from simulated tests and individual RSSI readings. See [verification results and remaining checks](VERIFICATION.md). Installation leaves automatic locking **disabled**, including upgrades.
 

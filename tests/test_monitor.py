@@ -84,6 +84,34 @@ class MonitorTests(unittest.TestCase):
         self.assertFalse(self.monitor.machine.armed)
         self.assertEqual(self.monitor.health, 'unknown')
 
+    def test_profile_removal_does_not_disarm_the_paired_phone(self):
+        from dynamic_lock_bluetooth import Target
+        m = self.monitor
+        self.arm_and_depart()
+        target = Target('AA:BB:CC:DD:EE:FF', '00:11:22:33:44:55', 0, '/phone', '/org/bluez/hci0')
+        m.target.target = target
+        params = Mock()
+        params.unpack.return_value = (target.device_path, ['org.bluez.MediaControl1', 'org.bluez.Network1'])
+        m._bluez_changed(None, None, '/', None, 'InterfacesRemoved', params)
+        self.assertTrue(m.machine.armed)
+        m.worker.invalidate.assert_not_called()
+        params.unpack.return_value = (target.device_path, ['org.bluez.Device1'])
+        m._bluez_changed(None, None, '/', None, 'InterfacesRemoved', params)
+        self.assertFalse(m.machine.armed)
+        self.assertEqual(m.health, 'unknown')
+
+    def test_adapter_interface_removal_disarms(self):
+        from dynamic_lock_bluetooth import Target
+        m = self.monitor
+        self.arm_and_depart()
+        target = Target('AA:BB:CC:DD:EE:FF', '00:11:22:33:44:55', 0, '/phone', '/org/bluez/hci0')
+        m.target.target = target
+        params = Mock()
+        params.unpack.return_value = (target.adapter_path, ['org.bluez.Adapter1'])
+        m._bluez_changed(None, None, '/', None, 'InterfacesRemoved', params)
+        self.assertFalse(m.machine.armed)
+        self.assertEqual(m.health, 'unknown')
+
     def test_full_dry_run_three_departures_and_returns_with_local_fault(self):
         m = self.monitor
         clock = [0]

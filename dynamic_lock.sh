@@ -16,6 +16,7 @@ usage() {
 Dynamic Lock — Bluetooth proximity lock for Ubuntu GNOME
   --doctor                  Check prerequisites and phone connection; never locks
   --setup                   Select a paired phone for the configured backend; save privately
+  --setup-companion         Enter the private Android setup key
   --dry-run [--duration N]   Run production decisions with locking disabled (Ctrl+C to stop)
   --probe [--duration N]     Same dry-run, defaults to 30 seconds
   --enable                  Check readiness, then enable and start automatic locking
@@ -50,7 +51,7 @@ esac
 case "$option" in
     --help|-h) usage ;;
     --version|-V) printf 'dynamic_lock %s\n' "$VERSION" ;;
-    --daemon|--doctor|--dry-run|--probe|--setup)
+    --daemon|--doctor|--dry-run|--probe|--setup|--setup-companion)
         require_monitor
         if [[ "$option" == --daemon ]]; then
             exec "$PYTHON" -B "$MONITOR" --config "$CONFIG_FILE"

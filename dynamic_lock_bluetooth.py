@@ -18,6 +18,10 @@ class SensorError(Exception):
     """Messages are fixed, public diagnostics; never include device identifiers."""
 
 
+class LinkLost(SensorError):
+    """A previously open link disappeared; a fresh connection must decide reachability."""
+
+
 @dataclass(frozen=True)
 class Target:
     address: str = field(repr=False)
@@ -114,6 +118,8 @@ def command_response(packet, opcode):
         raise SensorError("Truncated controller completion; locking inhibited.")
     if struct.unpack_from("<H", packet, 4)[0] != opcode:
         return None
+    if opcode == 0x1405 and packet[6] == 0x02:
+        raise LinkLost('Connection disappeared during the RSSI read; checking a fresh connection.')
     if packet[6]:
         raise SensorError("Controller read failed; locking inhibited until a fresh connection succeeds.")
     return packet[6:]
@@ -214,7 +220,12 @@ class ConnectionSensor:
     def _handle(self, hci):
         address = bytes.fromhex(self.target.address.replace(":", ""))[::-1]
         request = bytearray(struct.pack("=6sB17x", address, 1))  # ACL_LINK
-        fcntl.ioctl(hci.fileno(), self.HCIGETCONNINFO, request, True)
+        try:
+            fcntl.ioctl(hci.fileno(), self.HCIGETCONNINFO, request, True)
+        except OSError as error:
+            if error.errno == errno.ENOENT:
+                raise LinkLost('Connection disappeared before the RSSI read; checking a fresh connection.') from error
+            raise
         handle = struct.unpack_from("=H", request, 8)[0]
         if handle > 0x0EFF or request[10:16] != address or request[16] != 1:
             raise SensorError("Controller returned a different connection; locking inhibited.")
@@ -256,26 +267,37 @@ class ConnectionSensor:
                 self.target = target
                 if replacing:
                     return Sample('unknown', 'Bluetooth adapter identity changed; fresh nearby arming required.')
-            if self.link is not None:
+            # A phone can disconnect after SDP succeeds but before the RSSI
+            # ioctl/read. Resolve that race with one new connection attempt;
+            # the lost channel itself is never classified as departure.
+            for attempt in range(2):
+                if self.link is None:
+                    try:
+                        self._connect()
+                    except OSError as error:
+                        # Linux maps HCI Page Timeout (0x04) to EHOSTDOWN.
+                        if isinstance(error, TimeoutError) or error.errno in (errno.ETIMEDOUT, errno.EHOSTDOWN):
+                            return self._connection_timeout()
+                        raise
                 try:
                     self._ping()
-                except OSError:
-                    # A dropped/idle SDP channel alone is not departure. Reconnect.
+                except OSError as error:
                     self.close()
-            if self.link is None:
-                try:
-                    self._connect()
-                except (TimeoutError, OSError) as error:
-                    # Linux bt_to_errno maps HCI Page Timeout (0x04) to
-                    # EHOSTDOWN, not ETIMEDOUT. Refusals remain UNKNOWN.
-                    if isinstance(error, TimeoutError) or error.errno in (errno.ETIMEDOUT, errno.EHOSTDOWN):
-                        return self._connection_timeout()
+                    remote_drop = isinstance(error, (TimeoutError, ConnectionResetError, ConnectionAbortedError, BrokenPipeError)) or error.errno in (
+                        errno.ECONNRESET, errno.ECONNABORTED, errno.ENOTCONN, errno.EPIPE, errno.ETIMEDOUT, errno.EHOSTDOWN)
+                    if attempt == 0 and remote_drop:
+                        continue
                     raise
-                self._ping()
-            rssi = self._rssi()
-            if self.target_provider() != self.target:
-                raise SensorError("Bluetooth adapter or pairing changed during measurement.")
-            return Sample("measured", "Encrypted paired connection RSSI received.", rssi)
+                try:
+                    rssi = self._rssi()
+                except LinkLost:
+                    self.close()
+                    if attempt == 0:
+                        continue
+                    raise
+                if self.target_provider() != self.target:
+                    raise SensorError("Bluetooth adapter or pairing changed during measurement.")
+                return Sample("measured", "Encrypted paired connection RSSI received.", rssi)
         except SensorError as error:
             self.close()
             return Sample("unknown", str(error))
@@ -290,5 +312,6 @@ class ConnectionSensor:
             elif isinstance(error, TimeoutError):
                 reason = "SDP or controller reply timed out; no valid proximity measurement."
             else:
-                reason = "Bluetooth connection unavailable; retrying. Check Bluetooth and pairing with --doctor."
+                code = errno.errorcode.get(error.errno, 'no error code')
+                reason = f"Bluetooth connection unavailable ({code}); retrying. Check Bluetooth and pairing with --doctor."
             return Sample("unknown", reason)

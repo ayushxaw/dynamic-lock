@@ -6,7 +6,7 @@ from dataclasses import replace
 from unittest.mock import Mock, patch
 
 from dynamic_lock_bluetooth import (
-    ConnectionSensor, Sample, SensorError, Target, command_response,
+    ConnectionSensor, LinkLost, Sample, SensorError, Target, command_response,
     select_target, select_paired_phone, validate_sdp,
 )
 
@@ -311,6 +311,53 @@ class OutboundReconnectTests(unittest.TestCase):
             sensor._connect()
         with patch('dynamic_lock_bluetooth.time.monotonic', return_value=14):
             self.assertEqual(sensor.connection_status(), {'sdp_connection_attempts': 1, 'last_connection_attempt_age_seconds': 4})
+
+    def test_rssi_link_loss_requires_fresh_timeout_and_local_health(self):
+        sensor = self.sensor()
+        old, new = self.link(), self.link(TimeoutError())
+        sensor.target, sensor.link = TARGET, old
+        sensor._rssi.side_effect = LinkLost('Connection disappeared.')
+        with patch('dynamic_lock_bluetooth.socket.socket', return_value=new):
+            self.assertEqual(sensor.sample().kind, 'absent')
+        sensor._healthy.assert_called_once()
+        old.close.assert_called_once()
+        new.connect.assert_called_once_with((TARGET.address, 1))
+
+    def test_fresh_channel_closed_during_first_query_retries_once(self):
+        sensor = self.sensor()
+        old, new = self.link(), self.link(OSError(errno.EHOSTDOWN, 'private'))
+        old.recv.side_effect = ConnectionResetError()
+        with patch('dynamic_lock_bluetooth.socket.socket', side_effect=[old, new]) as create:
+            self.assertEqual(sensor.sample().kind, 'absent')
+        self.assertEqual(create.call_count, 2)
+        sensor._healthy.assert_called_once()
+        sensor._rssi.assert_not_called()
+
+    def test_rssi_permission_fault_is_unknown_without_reconnect(self):
+        sensor = self.sensor()
+        sensor.target, sensor.link = TARGET, self.link()
+        sensor._rssi.side_effect = PermissionError()
+        with patch('dynamic_lock_bluetooth.socket.socket') as create:
+            self.assertEqual(sensor.sample().kind, 'unknown')
+        create.assert_not_called()
+        sensor._healthy.assert_not_called()
+
+    def test_missing_connection_ioctl_is_specific_link_loss(self):
+        sensor = self.sensor()
+        sensor.target = TARGET
+        with patch('dynamic_lock_bluetooth.fcntl.ioctl', side_effect=OSError(errno.ENOENT, 'private')):
+            with self.assertRaises(LinkLost):
+                sensor._handle(Mock())
+        with patch('dynamic_lock_bluetooth.fcntl.ioctl', side_effect=OSError(errno.EIO, 'private')):
+            with self.assertRaises(OSError):
+                sensor._handle(Mock())
+
+    def test_unknown_handle_status_only_marks_rssi_link_loss(self):
+        with self.assertRaises(LinkLost):
+            command_response(complete(0x1405, b'\x02'), 0x1405)
+        with self.assertRaises(SensorError) as caught:
+            command_response(complete(0x1001, b'\x02'), 0x1001)
+        self.assertNotIsInstance(caught.exception, LinkLost)
 
 
 if __name__ == '__main__':
