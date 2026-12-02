@@ -50,8 +50,9 @@ class Desktop:
                   lambda value: callback(value[0] if value and type(value[0]) is bool else None))
 
     def lock(self, command, guard, callback):
-        """Invoke once, then require GetActive=true. Guard is rechecked before effects."""
+        """Report True if verified, False if dispatched, or None if cancelled before dispatch."""
         completed = False
+        dispatched = False
 
         def finish(success):
             nonlocal completed
@@ -69,7 +70,7 @@ class Desktop:
                 def result(active):
                     if active is True:
                         finish(True)
-                    elif time.monotonic() >= deadline or not guard():
+                    elif time.monotonic() >= deadline:
                         finish(False)
                     else:
                         GLib.timeout_add(200, check)
@@ -78,16 +79,18 @@ class Desktop:
             check()
 
         def gnome():
+            nonlocal dispatched
             if not guard() or lock_settings_problem():
-                finish(False)
+                finish(False if dispatched else None)
                 return
             # GetActive alone can mean idle blanking. Require the explicit Lock
             # method to succeed before accepting its subsequent active state.
+            dispatched = True
             self.call(SAVER, SAVER_PATH, SAVER, 'Lock',
                       lambda value: finish(False) if value is None else verify())
 
         if not guard() or lock_settings_problem():
-            finish(False)
+            finish(None)
         elif command:
             try:
                 process = Gio.Subprocess.new(shlex.split(command),
@@ -95,6 +98,7 @@ class Desktop:
             except (GLib.Error, ValueError):
                 gnome()
                 return
+            dispatched = True
             timed_out = False
 
             def timeout():

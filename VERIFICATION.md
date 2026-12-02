@@ -17,7 +17,7 @@ The tests cover:
   absence evidence.
 - Fresh arming, stale data, hour-separated readings, fixed thresholds without a
   drifting baseline, threshold jitter, interrupted returns, startup while away,
-  one lock per departure, bounded lock retry, pause and suspend invalidation.
+  one lock request per departure even if GNOME does not confirm it, pause and suspend invalidation.
 - One outstanding worker job, generation changes, stale/delayed results, and
   readings interrupted by a simulated suspend.
 - Outbound SDP retry after consecutive timeouts without any phone-side event,

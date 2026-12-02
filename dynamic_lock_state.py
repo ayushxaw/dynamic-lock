@@ -32,8 +32,7 @@ class PresenceMachine:
         self.near_count = self.away_count = 0
         self.away_kind = None
         self.locked_once = self.lock_in_flight = False
-        self.lock_failures = 0
-        self.next_lock_retry_at = 0
+        self.lock_unconfirmed = False
         self.state = 'WAITING_FOR_NEAR'
         self.reason = reason or ('Waiting for three fresh connected checks spanning at least ten seconds.' if self.connection_mode else
                                  'Waiting for three fresh near readings spanning at least ten seconds.')
@@ -47,8 +46,6 @@ class PresenceMachine:
         self.away_since = None
         self.away_count = 0
         self.away_kind = None
-        self.next_lock_retry_at = 0
-        self.lock_failures = 0
 
     def observe(self, rssi, now_ms):
         return self.accept('measured', now_ms, rssi)
@@ -117,9 +114,12 @@ class PresenceMachine:
                 self.away_count = 0
                 self.away_kind = kind
             self.away_count = min(3, self.away_count + 1)
-            self.state = 'LOCKED_AWAY' if self.locked_once else 'AWAY_PENDING'
-            self.reason = ('Confirming a sustained phone disconnect while the local network remains healthy.' if self.connection_mode else
-                           'Waiting for sustained weak signal or repeated healthy-controller connection timeouts.')
+            if self.locked_once:
+                self._away_after_request()
+            else:
+                self.state = 'AWAY_PENDING'
+                self.reason = ('Confirming a sustained phone disconnect while the local network remains healthy.' if self.connection_mode else
+                               'Waiting for sustained weak signal or repeated healthy-controller connection timeouts.')
         else:
             self._cancel_away()
             if classification == 'near':
@@ -130,6 +130,7 @@ class PresenceMachine:
                     self.return_since = now_ms
                 if now_ms - self.return_since >= self.return_ms:
                     self.locked_once = False
+                    self.lock_unconfirmed = False
                     self.state = 'NEAR_ARMED'
                     self.reason = ('GSConnect reconnection confirmed; ready for the next disconnect.' if self.connection_mode else
                                    'Nearby return confirmed; ready for the next departure.')
@@ -148,8 +149,7 @@ class PresenceMachine:
             self.unknown('Readings expired; no lock without fresh evidence.')
         return (self.armed and self.away_since is not None and self.away_count >= 3
                 and self.last_sample_at - self.away_since >= self.away_ms
-                and not self.locked_once and not self.lock_in_flight
-                and now_ms >= self.next_lock_retry_at)
+                and not self.locked_once and not self.lock_in_flight)
 
     def tick(self, now_ms, is_idle):
         should_lock = False
@@ -162,21 +162,19 @@ class PresenceMachine:
             else:
                 self.state = 'AWAY_WAITING_FOR_IDLE'
                 self.reason = 'Departure confirmed; waiting for GNOME idle confirmation.'
-        elif self.away_since is not None and self.next_lock_retry_at > now_ms:
-            self.state = 'LOCK_FAILED'
-            self.reason = 'Lock retry delayed; fresh departure evidence is still required.'
         return {'state': self.state, 'should_lock': should_lock}
 
-    def lock_succeeded(self):
-        self.lock_in_flight = False
-        self.locked_once = True
+    def _away_after_request(self):
+        if self.lock_unconfirmed:
+            self.state = 'LOCK_UNCONFIRMED'
+            self.reason = 'Lock was requested but could not be verified. A stable phone return is required before another request.'
+            return
         self.state = 'LOCKED_AWAY'
         self.reason = ('Lock confirmed (or dry-run decision); waiting for a stable GSConnect reconnection.' if self.connection_mode else
                        'Lock confirmed (or dry-run decision); waiting for a stable nearby return.')
 
-    def lock_failed(self, now_ms):
+    def lock_succeeded(self, confirmed=True):
         self.lock_in_flight = False
-        self.lock_failures = min(self.lock_failures + 1, 6)
-        self.next_lock_retry_at = now_ms + min(300000, 10000 * 2 ** (self.lock_failures - 1))
-        self.state = 'LOCK_FAILED'
-        self.reason = 'Lock could not be confirmed; retrying with bounded backoff while departure stays confirmed.'
+        self.locked_once = True
+        self.lock_unconfirmed = not confirmed
+        self._away_after_request()

@@ -12,6 +12,8 @@ If the phone detects presence but the laptop never arms, inspect the signal read
 
 The app has no Internet permission. It broadcasts a short tag derived from a shared random key and the current five-second time slot. The key is not sent over Bluetooth. A nearby observer can replay or relay a recent tag, so this is a convenience lock, never an unlock or authentication factor. Local scan faults reset arming where BlueZ reports them.
 
+You can manually unlock and keep using the laptop while your phone is away. After one lock request, Dynamic Lock waits for a stable nearby return before it can lock again, even if GNOME failed to confirm the first request.
+
 ## Build the APK
 
 Install a JDK and Android SDK `platforms;android-35` and `build-tools;35.0.0`. Run `ANDROID_SDK_ROOT=/path/to/sdk bash android/build.sh` from the repository. The script signs the APK with a local prototype key outside the checkout. Keep the same signing key to install updates over the existing app.

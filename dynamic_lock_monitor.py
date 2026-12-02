@@ -320,13 +320,15 @@ class Monitor:
                 self.desktop_busy = False
                 if generation != self.worker.generation or self.health == 'unknown' or self.paused or self.sleeping:
                     return
+                if success is None:
+                    self.machine.lock_in_flight = False
+                    return
+                self.machine.lock_succeeded(confirmed=success)
                 if success:
                     self.counts['confirmed_locks'] += 1
-                    self.machine.lock_succeeded()
                     self.log('GNOME reports lock screen active. Phone return will only re-arm.')
                 else:
-                    self.machine.lock_failed(milliseconds())
-                    self.log('ERROR: lock could not be confirmed. Check GNOME lock settings with --doctor; retry is delayed.')
+                    self.log('WARN: GNOME lock could not be confirmed. Waiting for phone return before another request.')
                 self._status()
             self.desktop.lock(self.config['LOCK_CMD'], lambda: self._guard(generation), locked)
         self.desktop.idle(idle_received)

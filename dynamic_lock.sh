@@ -5,6 +5,7 @@ umask 077
 
 readonly VERSION="2.2.0"
 readonly SERVICE="dynamic_lock.service"
+readonly TRIAL="dynamic-lock-companion-trial.service"
 readonly CONFIG_FILE="${HOME}/.config/dynamic_lock/config"
 readonly MONITOR="${HOME}/.local/lib/dynamic-lock/dynamic_lock_monitor.py"
 readonly RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/${UID}}/dynamic-lock"
@@ -41,6 +42,7 @@ require_systemd() {
     systemctl --user show-environment >/dev/null 2>&1 || fail 'Run from your logged-in GNOME user session; user systemd is unavailable.'
 }
 active() { systemctl --user is-active --quiet "$SERVICE"; }
+trial_active() { systemctl --user is-active --quiet "$TRIAL"; }
 
 option="${1:---help}"
 if (( $# )); then shift; fi
@@ -61,6 +63,7 @@ case "$option" in
     --enable)
         require_systemd
         require_monitor
+        if trial_active; then fail 'A timed trial is running; use --disable to end it before enabling startup.'; fi
         if active; then
             systemctl --user enable "$SERVICE"
             printf 'Automatic service already running; use --status for readiness.\n'
@@ -73,12 +76,14 @@ case "$option" in
         ;;
     --disable)
         require_systemd
+        if trial_active; then systemctl --user stop "$TRIAL"; fi
         systemctl --user disable --now "$SERVICE"
         printf 'Automatic locking stopped and startup disabled. Foreground dry-runs stop with Ctrl+C.\n'
         ;;
     --status)
         require_systemd
         if active; then printf 'Service: active\n'; else printf 'Service: inactive\n'; fi
+        if trial_active; then printf 'Timed trial: active\n'; fi
         if systemctl --user is-enabled --quiet "$SERVICE"; then printf 'Startup: enabled\n'; else printf 'Startup: disabled\n'; fi
         "$PYTHON" -B - "$RUNTIME_DIR" <<'PY'
 import fcntl, json, pathlib, sys, time
@@ -117,14 +122,20 @@ PY
         ;;
     --pause|--resume)
         require_systemd
-        active || fail 'Service is inactive. Start a dry-run or use --enable after testing.'
+        if trial_active; then
+            unit="$TRIAL"
+        elif active; then
+            unit="$SERVICE"
+        else
+            fail 'Automatic locking is inactive.'
+        fi
         if [[ "$option" == --pause ]]; then sig=SIGUSR1; else sig=SIGUSR2; fi
-        systemctl --user kill --kill-whom=main --signal="$sig" "$SERVICE"
+        systemctl --user kill --kill-whom=main --signal="$sig" "$unit"
         printf 'Requested %s; check --status for the resulting state.\n' "${option#--}"
         ;;
     --logs)
         command -v journalctl >/dev/null 2>&1 || fail 'journalctl is required.'
-        exec journalctl --user -u "$SERVICE" -n 50 --no-pager -o cat
+        exec journalctl --user -u "$SERVICE" -u "$TRIAL" -n 50 --no-pager -o cat
         ;;
     *) usage >&2; exit 2 ;;
 esac

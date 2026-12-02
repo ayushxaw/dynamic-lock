@@ -107,19 +107,22 @@ class PresenceMachineTests(unittest.TestCase):
         self.assertFalse(self.machine.locked_once)
         self.assertEqual(self.machine.state, 'NEAR_ARMED')
 
-    def test_bounded_lock_retry_and_no_duplicates_in_flight(self):
+    def test_unconfirmed_request_does_not_relock_until_phone_returns(self):
         self.arm()
         self.away()
         self.assertTrue(self.machine.tick(55000, True)['should_lock'])
         self.assertFalse(self.machine.tick(55001, True)['should_lock'])
-        self.machine.lock_failed(55000)
-        self.machine.observe(-15, 60000)
-        self.assertFalse(self.machine.tick(60000, True)['should_lock'])
-        self.machine.observe(-15, 65000)
-        self.assertTrue(self.machine.tick(65000, True)['should_lock'])
-        for _ in range(1000):
-            self.machine.lock_failed(65000)
-        self.assertEqual(self.machine.next_lock_retry_at, 365000)
+        self.machine.lock_succeeded(confirmed=False)
+        for now in range(60000, 90001, 5000):
+            self.machine.accept('absent', now)
+            self.assertFalse(self.machine.tick(now, True)['should_lock'])
+        self.assertEqual(self.machine.state, 'LOCK_UNCONFIRMED')
+        for now in range(95000, 110001, 5000):
+            self.machine.observe(0, now)
+        self.assertEqual(self.machine.state, 'NEAR_ARMED')
+        for now in range(115000, 145001, 5000):
+            self.machine.accept('absent', now)
+        self.assertTrue(self.machine.tick(145000, True)['should_lock'])
 
     def test_suspend_or_pause_reset_clears_all_evidence(self):
         self.arm()

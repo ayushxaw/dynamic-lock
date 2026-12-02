@@ -151,7 +151,7 @@ class MonitorTests(unittest.TestCase):
             m.desktop.lock.side_effect = lambda command, guard, callback: callback(success)
             with patch('dynamic_lock_monitor.milliseconds', return_value=55000), patch('dynamic_lock_monitor.lock_settings_problem', return_value=None):
                 m._decide()
-            self.assertEqual(m.machine.state, 'LOCKED_AWAY' if success else 'LOCK_FAILED')
+            self.assertEqual(m.machine.state, 'LOCKED_AWAY' if success else 'LOCK_UNCONFIRMED')
         self.assertEqual(m.counts['confirmed_locks'], 1)
 
     def test_bluetooth_status_reports_actual_outbound_attempts(self):
