@@ -265,13 +265,19 @@ class Monitor:
             self.inhibited = sample.reason
             self._status()
             return
-        self.machine.accept(sample.kind, now * 1000, sample.rssi, sample.reason)
+        missing_beacon = self.backend == 'companion' and sample.kind == 'absent'
+        if missing_beacon:
+            # An active scan and silence cannot distinguish an absent phone
+            # from the nearby phone ceasing to advertise or dropped reports.
+            self.machine.unknown('Android beacon missing; waiting for fresh nearby readings before locking.')
+        else:
+            self.machine.accept(sample.kind, now * 1000, sample.rssi, sample.reason)
         self.faults = min(4, self.faults + 1) if sample.kind == 'unknown' else 0
         delay = min(30, self.config['POLL_SECONDS'] * 2 ** max(0, self.faults - 1))
         # Keep the normal cadence relative to sample start; slow operations never
         # create queued work. Only faults add an increasing recovery delay.
         self.next_sample = now + delay if self.faults else max(self.next_sample, now)
-        self.inhibited = sample.reason if sample.kind == 'unknown' else ''
+        self.inhibited = self.machine.reason if missing_beacon else sample.reason if sample.kind == 'unknown' else ''
         if self.dry_run:
             signal = f'; RSSI={sample.rssi}' if sample.rssi is not None else ''
             self.log(f'Sample: {sample.kind}{signal}; {sample.reason}')
