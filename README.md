@@ -22,7 +22,9 @@ The Android companion uses Bluetooth Low Energy (BLE) and works independently of
 4. Run `~/.local/bin/dynamic_lock.sh --dry-run`. Check for `NEAR_ARMED`, leave the phone beside the laptop with its screen off, then test walking away and coming back. Confirm one `would lock` decision and a re-arm.
 5. Stop the dry run with Ctrl+C and start a 30-minute real test with `~/.local/bin/dynamic_lock.sh --trial`. It stops automatically. Use `--disable` to stop early and `--status` or `--logs` to investigate. Use `--enable` for automatic startup only after your hardware passes the tests.
 
-Installation leaves automatic locking disabled. See the [verification record](VERIFICATION.md) for what was observed and what still needs testing.
+Installation leaves automatic locking disabled. Once enabled, the service starts with your Ubuntu graphical session and waits for fresh nearby readings before arming. Keep Bluetooth presence running on the phone and restart it after a phone reboot. Use `--pause` before stopping the phone beacon if you plan to keep using the laptop.
+
+Version 0.2.0 is the current public preview. The maintainer confirmed a real lock on the test setup. See the [verification record](VERIFICATION.md) for what was observed and what still needs testing.
 
 ## How the project evolved
 
@@ -213,6 +215,7 @@ git diff --check
 ```
 
 - `dynamic_lock_bluetooth.py`: encrypted SDP/HCI protocol validation, paired-phone setup selection, and fault classification.
+- `dynamic_lock_companion.py`: Android beacon validation and BlueZ LE discovery.
 - `dynamic_lock_state.py`: deterministic, bounded proximity state machine.
 - `dynamic_lock_monitor.py`: one radio worker, recovery, status, signals, dry-run/doctor.
 - `dynamic_lock_desktop.py`: asynchronous GNOME idle/lock calls and lock confirmation.
@@ -225,7 +228,7 @@ Independent implementation under this repository's [MIT license](LICENSE). Desig
 
 - [BlueProximity](https://github.com/tiktaalik-dev/blueproximity): connection RSSI, smoothing, and separate thresholds/timers. No GPL source was copied.
 - [bluetooth_unlock RSSI example](https://github.com/dovidgef/bluetooth_unlock/blob/master/rssi.py): active L2CAP connection and HCI measurement approach.
-- [BlueZ Device API](https://github.com/bluez/bluez/blob/master/doc/org.bluez.Device.rst): its `RSSI` property refers to inquiry/advertising, so it is not used as departure evidence here.
+- [BlueZ Device API](https://github.com/bluez/bluez/blob/master/doc/org.bluez.Device.rst): the companion uses advertising RSSI, while the Classic backend measures a live connection.
 - [BlueZ HCI definitions](https://github.com/bluez/bluez/blob/master/lib/bluetooth/hci.h) and [Linux HCI socket implementation](https://github.com/torvalds/linux/blob/master/net/bluetooth/hci_sock.c): command layouts and unprivileged read restrictions.
 
-A phone companion app, other desktop backends, and stronger presence authentication remain future ideas. No fixed-range, battery-life, or universal phone compatibility claims are made.
+iOS support, other desktop backends, and stronger presence authentication remain future ideas. No fixed-range, battery-life, or universal phone compatibility claims are made.
