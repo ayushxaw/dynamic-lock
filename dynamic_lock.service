@@ -11,7 +11,7 @@ ExecStart=%h/.local/bin/dynamic_lock.sh --daemon
 Environment="DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus"
 Restart=on-failure
 RestartSec=10
-TimeoutStopSec=20
+TimeoutStopSec=30
 KillSignal=SIGTERM
 UMask=0077
 
