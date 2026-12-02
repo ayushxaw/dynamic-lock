@@ -4,10 +4,10 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import fcntl
-import getpass
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import sys
 import time
@@ -526,9 +526,20 @@ def main():
                 if not sys.stdin.isatty():
                     raise ConfigError('Run --setup-companion in an interactive terminal.')
                 try:
-                    save_companion_selection(args.config, getpass.getpass('Android setup key (hidden): ').strip())
+                    key = input('Android setup key (visible in this terminal): ').strip()
+                    if not re.fullmatch(r'[0-9a-fA-F]{32}', key):
+                        raise ConfigError('The Android setup key must contain exactly 32 hex characters (0–9 and A–F).')
+                    if input('Does it match the key on your phone? [y/N] ').strip().lower() not in ('y', 'yes'):
+                        raise ConfigError('Setup cancelled. Run --setup-companion again to correct the key.')
                 except (EOFError, KeyboardInterrupt):
                     raise ConfigError('Setup cancelled.') from None
+                candidate = dict(config, BACKEND='companion', COMPANION_KEY=key)
+                candidate.update(RSSI_NEAR_THRESHOLD=config['COMPANION_NEAR_DBM'],
+                                 RSSI_AWAY_THRESHOLD=config['COMPANION_AWAY_DBM'])
+                print('Checking for your phone for 20 seconds. Keep Bluetooth presence running nearby.')
+                if Monitor(candidate, dry_run=True, duration=20).start():
+                    raise ConfigError('No usable signal matched this key. Check the key, Bluetooth presence, and both devices’ clocks. Configuration was not changed.')
+                save_companion_selection(args.config, key)
                 print('Android companion selected. Run --dry-run to test proximity.')
                 return 0
             if args.setup:
