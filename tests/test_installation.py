@@ -115,6 +115,18 @@ class InstallationTests(unittest.TestCase):
             self.assertTrue(self.monitor.exists())
         self.run_cmd(str(REPO / 'uninstall.sh'))
 
+    def test_trial_requires_readiness_and_sets_runtime_limit_without_enabling_startup(self):
+        self.run_cmd(str(REPO / 'install.sh'))
+        runner = self.bin / 'systemd-run'
+        runner.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+        runner.chmod(0o755)
+        self.assertIn('Readiness check failed', self.run_cmd(str(self.cli), '--trial', code=1))
+        self.monitor.write_text('raise SystemExit(0)\n')
+        output = self.run_cmd(str(self.cli), '--trial')
+        self.assertIn('--property=RuntimeMaxSec=30min', output)
+        self.assertIn(str(self.monitor), output)
+        self.assertFalse(self.service_state()['enabled'])
+
     def test_status_rejects_stale_state_and_bad_arguments(self):
         self.run_cmd(str(REPO / 'install.sh'))
         runtime = self.runtime / 'dynamic-lock'
@@ -123,7 +135,7 @@ class InstallationTests(unittest.TestCase):
         self.assertIn('No fresh live', self.run_cmd(str(self.cli), '--status'))
         self.run_cmd(str(self.cli), '--enable', 'extra', code=2)
         self.run_cmd(str(self.cli), '--unknown', code=2)
-        self.assertIn('2.2.0', self.run_cmd(str(self.cli), '--version'))
+        self.assertRegex(self.run_cmd(str(self.cli), '--version'), r'^dynamic_lock \d+\.\d+\.\d+\n$')
 
     def test_status_distinguishes_live_diagnostic_from_no_monitor(self):
         self.run_cmd(str(REPO / 'install.sh'))

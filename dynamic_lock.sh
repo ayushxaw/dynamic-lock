@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 
-readonly VERSION="2.2.0"
+readonly VERSION="2.3.0"
 readonly SERVICE="dynamic_lock.service"
 readonly TRIAL="dynamic-lock-companion-trial.service"
 readonly CONFIG_FILE="${HOME}/.config/dynamic_lock/config"
@@ -21,6 +21,7 @@ Dynamic Lock — Bluetooth proximity lock for Ubuntu GNOME
   --dry-run [--duration N]   Run production decisions with locking disabled (Ctrl+C to stop)
   --probe [--duration N]     Same dry-run, defaults to 30 seconds
   --enable                  Check readiness, then enable and start automatic locking
+  --trial                   Start real locking for up to 30 minutes without login startup
   --disable                 Stop automatic locking and disable startup
   --status                  Show activation, live state, signal units and inhibited reason
   --pause / --resume         Pause/resume an active service; resume requires fresh arming
@@ -73,6 +74,18 @@ case "$option" in
             active || fail 'Service did not start; inspect --logs.'
             printf 'Automatic locking enabled. Fresh presence checks are required before it can arm.\n'
         fi
+        ;;
+    --trial)
+        require_systemd
+        require_monitor
+        if active || trial_active; then fail 'Automatic locking is already running; use --disable before starting a trial.'; fi
+        "$PYTHON" -B "$MONITOR" --config "$CONFIG_FILE" --doctor || fail 'Readiness check failed; the trial was not started.'
+        systemd-run --user --collect --unit="${TRIAL%.service}" \
+            --property=RuntimeMaxSec=30min --property=TimeoutStopSec=30s \
+            --property=NoNewPrivileges=yes --property='RestrictAddressFamilies=AF_UNIX AF_BLUETOOTH' \
+            --setenv="DBUS_SESSION_BUS_ADDRESS=unix:path=${XDG_RUNTIME_DIR:-/run/user/${UID}}/bus" \
+            "$PYTHON" -B "$MONITOR" --config "$CONFIG_FILE"
+        printf 'Trial started for up to 30 minutes. Use --status to check arming or --disable to stop it.\n'
         ;;
     --disable)
         require_systemd

@@ -1,5 +1,7 @@
 # Verification record — 2026-10-21
 
+For current companion results, see [Android companion release checks](#android-companion-release-checks). The older results below describe the Bluetooth Classic investigation.
+
 Bluetooth is the primary prototype. It measures an encrypted Classic connection;
 Wi-Fi/GSConnect is not used by that backend. The optional GSConnect fallback
 measures connection loss, not physical distance.
@@ -149,3 +151,23 @@ files were checked against the private configured identities and contain none of
 them; no GitHub-token-shaped credentials were found in the inspected patch history.
 This current-file check does not certify that older Git history contains no
 identifiers. Private configuration remains outside the repository.
+## Android companion release checks
+
+The first companion APK was installed on a physical Android phone. Ubuntu
+received authenticated advertisements and saved the verified setup key. In one
+maintainer-confirmed walk-away test, dry run recorded one lock decision and
+re-armed on return. A real timed trial then locked the user's GNOME session.
+GNOME's lock status and the monitor's confirmation disagreed on that system,
+and the monitor retried after manual unlock. A regression test now covers one
+request per departure, including when the first request cannot be confirmed.
+
+The first phone also showed intermittent advertisement gaps while nearby.
+The new monitor tolerates a short gap without inventing a measurement, and
+invalidates evidence after a laptop clock jump. Sustained radio silence is
+still indistinguishable from a phone that stops advertising. The version 0.2.0
+screen-off battery, repeated walk-away and return, manual unlock while away,
+phone restart, and dual-adapter behavior need physical follow-up.
+
+For 0.2.0, the Ubuntu suite passed 104 tests, including cases for missing beacons,
+clock changes, a timed trial, and one request per departure. The APK built
+successfully, and its signing certificate matched the previous release.

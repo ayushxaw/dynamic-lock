@@ -16,8 +16,9 @@ if [[ ! -f "$key" ]]; then
     keytool -genkeypair -keystore "$key" -storepass android -keypass android \
         -alias local -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Dynamic Lock Local Prototype'
 fi
-"$tools/aapt2" link -I "$platform" --manifest AndroidManifest.xml -o build/base.apk
-javac --release 8 -classpath "$platform" -d build/classes MainActivity.java BeaconService.java
+"$tools/aapt2" compile --dir res -o build/resources.zip
+"$tools/aapt2" link -I "$platform" --manifest AndroidManifest.xml --java build -o build/base.apk build/resources.zip
+javac --release 8 -classpath "$platform" -d build/classes MainActivity.java BeaconService.java build/org/dynamiclock/companion/R.java
 "$tools/d8" --min-api 31 --lib "$platform" --output build/dex build/classes/org/dynamiclock/companion/*.class
 jar --update --file build/base.apk -C build/dex classes.dex
 "$tools/zipalign" -f 4 build/base.apk build/aligned.apk

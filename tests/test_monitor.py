@@ -52,6 +52,15 @@ class MonitorTests(unittest.TestCase):
         self.monitor.desktop.lock.assert_not_called()
         self.assertTrue(self.monitor.machine.locked_once)
 
+    def test_short_beacon_gap_cannot_refresh_evidence_or_trigger_a_lock(self):
+        self.arm_and_depart()
+        m = self.monitor
+        with patch.object(m, '_decide') as decide:
+            m._received(Sample('pending', 'Waiting for the next beacon.'))
+        decide.assert_not_called()
+        self.assertEqual(m.machine.last_sample_at, 55000)
+        self.assertFalse(m._guard(m.worker.generation))
+
     def test_late_idle_result_after_adapter_loss_cannot_lock(self):
         self.arm_and_depart()
         m = self.monitor

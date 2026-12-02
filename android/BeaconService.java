@@ -21,7 +21,9 @@ public final class BeaconService extends Service {
     private AdvertisingSet active;
     private long slot = Long.MIN_VALUE;
     private long retryAt;
+    private long callbackDeadline;
     private String status;
+    static volatile String currentStatus = "Bluetooth presence is off";
     private Mac mac;
     private PowerManager.WakeLock wake;
 
@@ -29,13 +31,14 @@ public final class BeaconService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
                 PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL).setContentTitle("Dynamic Lock")
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(R.drawable.ic_presence)
                 .setContentText(message).setContentIntent(open).setOngoing(true).build();
     }
 
     private void status(String message) {
         if (!message.equals(status)) {
             status = message;
+            currentStatus = message;
             getSystemService(NotificationManager.class).notify(1, notification(message));
         }
     }
@@ -45,6 +48,7 @@ public final class BeaconService extends Service {
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel(CHANNEL, "Bluetooth presence", NotificationManager.IMPORTANCE_LOW));
         startForeground(1, notification("Starting Bluetooth presence"));
+        currentStatus = "Starting Bluetooth presence";
         wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DynamicLock:Beacon");
         String key = getSharedPreferences("private", MODE_PRIVATE).getString("key", "");
         if (key.length() != 32) { stopSelf(); return; }
@@ -106,6 +110,10 @@ public final class BeaconService extends Service {
             return;
         }
         if (SystemClock.elapsedRealtime() < retryAt) return;
+        if (callback != null && active == null && SystemClock.elapsedRealtime() >= callbackDeadline) {
+            failed();
+            return;
+        }
         long currentSlot = System.currentTimeMillis() / 5000;
         if (active != null && currentSlot != slot) {
             active.setAdvertisingData(data(currentSlot));
@@ -133,6 +141,7 @@ public final class BeaconService extends Service {
             }
         };
         slot = currentSlot;
+        callbackDeadline = SystemClock.elapsedRealtime() + 8000;
         AdvertisingSetParameters params = new AdvertisingSetParameters.Builder()
                 .setLegacyMode(true).setConnectable(false).setScannable(false)
                 .setInterval(AdvertisingSetParameters.INTERVAL_MEDIUM)
@@ -143,6 +152,7 @@ public final class BeaconService extends Service {
     @Override public void onDestroy() {
         handler.removeCallbacks(tick);
         clear();
+        currentStatus = "Bluetooth presence is off";
         super.onDestroy();
     }
 }

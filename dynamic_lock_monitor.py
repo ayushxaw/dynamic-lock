@@ -153,7 +153,7 @@ class Monitor:
         self.previous_status = None
         self.subscriptions = []
         self.sources = []
-        self.counts = dict.fromkeys(('measured', 'absent', 'connected', 'disconnected', 'unknown', 'lock_decisions', 'confirmed_locks'), 0)
+        self.counts = dict.fromkeys(('measured', 'absent', 'connected', 'disconnected', 'unknown', 'pending', 'lock_decisions', 'confirmed_locks'), 0)
         self.started = time.monotonic()
 
     @staticmethod
@@ -261,6 +261,10 @@ class Monitor:
         now = time.monotonic()
         self.counts[sample.kind] += 1
         self.health, self.sensor_reason = sample.kind, sample.reason
+        if sample.kind == 'pending':
+            self.inhibited = sample.reason
+            self._status()
+            return
         self.machine.accept(sample.kind, now * 1000, sample.rssi, sample.reason)
         self.faults = min(4, self.faults + 1) if sample.kind == 'unknown' else 0
         delay = min(30, self.config['POLL_SECONDS'] * 2 ** max(0, self.faults - 1))

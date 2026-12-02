@@ -1,6 +1,6 @@
 import time
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from dynamic_lock_companion import ADAPTER, UUID, CompanionSensor, beacon_token, valid_token
 
@@ -27,7 +27,20 @@ class CompanionTests(unittest.TestCase):
         self.assertEqual(sensor.sample().kind, 'absent')
         sensor.observe(self.adapter + '/dev_phone', props)
         self.assertEqual(sensor.sample().rssi, -55)
+        self.assertEqual(sensor.sample().kind, 'pending')
+        sensor.last_beacon_at -= 9
         self.assertEqual(sensor.sample().kind, 'absent')
         state['Discovering'] = False
         self.assertEqual(sensor.sample().kind, 'unknown')
         self.assertIsNone(sensor.adapter)
+
+    def test_wall_clock_jump_invalidates_the_scan_before_it_can_report_absence(self):
+        sensor = CompanionSensor(Mock(), self.key.hex())
+        sensor.adapter = self.adapter
+        sensor.clock_offset = 100
+        sensor.call = Mock()
+        with patch('dynamic_lock_companion.time.time', return_value=130), \
+                patch('dynamic_lock_companion.time.monotonic', return_value=20):
+            self.assertEqual(sensor.sample().kind, 'unknown')
+        self.assertIsNone(sensor.adapter)
+        sensor.call.assert_called_once_with(self.adapter, ADAPTER, 'StopDiscovery')

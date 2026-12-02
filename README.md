@@ -1,10 +1,34 @@
 # Dynamic Lock for Ubuntu GNOME
 
-Lock your laptop after your paired phone moves out of Bluetooth range or its connection signal stays weak. A confirmed nearby return re-arms monitoring. **It never unlocks your session. Wi-Fi is irrelevant.**
+Lock your Ubuntu GNOME laptop when you walk away with your phone. Dynamic Lock checks Bluetooth signal and waits until the laptop is idle. It sends one lock request per departure and re-arms when the phone comes back. Unlock your laptop normally, even if the phone is still away.
 
-Dynamic Lock uses GNOME's idle monitor and a systemd **user** service. Try the [Android companion](android/README.md) if the app-free Bluetooth Classic connection is unreliable on your phone. The optional [GSConnect backend](docs/GSCONNECT.md) is a network-disconnect fallback.
+**[Download the Android APK](https://github.com/ayushxaw/dynamic-lock/releases/download/companion-v0.2.0/dynamic-lock.apk)** · [Release and Ubuntu source](https://github.com/ayushxaw/dynamic-lock/releases/tag/companion-v0.2.0) · [Android setup and troubleshooting](android/README.md)
 
-**Current status:** a tested prototype, with automated and live results in the verification record. Actual walk-away distance, phone-off behavior, and screen-off stability must be distinguished from simulated tests and individual RSSI readings. See [verification results and remaining checks](VERIFICATION.md). Installation leaves automatic locking **disabled**, including upgrades.
+The Android companion uses Bluetooth Low Energy (BLE) and works independently of Wi-Fi. It needs Android 12 or newer, BLE advertising support, and Ubuntu GNOME with BlueZ. Android system pairing, administrator access, and a cloud account are unnecessary.
+
+## Quick start with Android
+
+1. Install the APK on your phone. Open **Dynamic Lock**, grant Nearby devices, and tap **Start Bluetooth presence**.
+2. Install the matching Ubuntu release:
+
+   ```bash
+   git clone --branch companion-v0.2.0 https://github.com/ayushxaw/dynamic-lock.git
+   cd dynamic-lock
+   bash install.sh
+   ~/.local/bin/dynamic_lock.sh --setup-companion
+   ```
+
+3. Tap **Show laptop setup key** in the app. You can copy it on your phone or type it on the laptop. Keep it private. The laptop saves it after receiving a matching BLE signal.
+4. Run `~/.local/bin/dynamic_lock.sh --dry-run`. Check for `NEAR_ARMED`, leave the phone beside the laptop with its screen off, then test walking away and coming back. Confirm one `would lock` decision and a re-arm.
+5. Stop the dry run with Ctrl+C and start a 30-minute real test with `~/.local/bin/dynamic_lock.sh --trial`. It stops automatically. Use `--disable` to stop early and `--status` or `--logs` to investigate. Use `--enable` for automatic startup only after your hardware passes the tests.
+
+Installation leaves automatic locking disabled. See the [verification record](VERIFICATION.md) for what was observed and what still needs testing.
+
+## How the project evolved
+
+Dynamic Lock started as a personal Linux project inspired by Windows Dynamic Lock. The existing repo experimented with shell scripts and Bluetooth reconnect/scan strategies. KDE Connect and GSConnect provided a useful disconnect signal, but phones could stay reachable across the house on the same Wi-Fi. App-free Bluetooth Classic then used an encrypted SDP connection to measure signal and reconnect, which worked on some runs but proved unreliable as the primary path for the test phone. The Android companion gives the laptop an explicit BLE beacon to listen for. Live testing revealed missed packets and a GNOME confirmation mismatch, which led to short-gap handling and one lock request per departure. AI assisted with the implementation, documentation, and test design. The maintainer performed the physical phone tests and confirmed the real lock.
+
+The app-free Bluetooth Classic and [GSConnect](docs/GSCONNECT.md) modes are still available. The rest of this README describes the common behavior and the additional setup for those modes.
 
 ## What “range” means
 
@@ -14,7 +38,7 @@ Classic **connection RSSI** is relative to the receiver's preferred signal range
 
 GSConnect/KDE Connect network reachability cannot establish that you have left your desk while both devices remain on the same home Wi-Fi. The default Bluetooth backend does not use that integration for proximity decisions.
 
-## Requirements and support scope
+## Bluetooth Classic requirements and support scope
 
 - Ubuntu GNOME on Wayland with a running graphical session, systemd user manager, and BlueZ.
 - System `/usr/bin/python3`, PyGObject (`python3-gi`, `gir1.2-glib-2.0`), and Linux Bluetooth socket support.
@@ -32,15 +56,13 @@ sudo apt install python3 python3-gi gir1.2-glib-2.0 bluez
 
 Run the installer and monitor **as your normal desktop user**, without sudo. No `hcitool`, `sdptool`, PyBluez, Bluetooth address scanning tool, or custom privileged helper is needed.
 
-## Install, test, then activate
+## Set up app-free Bluetooth Classic
 
 ```bash
-git clone https://github.com/theayushlab/dynamic-lock.git
+git clone --branch companion-v0.2.0 https://github.com/ayushxaw/dynamic-lock.git
 cd dynamic-lock
 ./install.sh
 ```
-
-While changes are under review, use the branch attached to [PR #1](https://github.com/theayushlab/dynamic-lock/pull/1) to try this implementation.
 
 1. Pair the phone in **Ubuntu Settings → Bluetooth**. Find its address locally with `bluetoothctl devices Paired`.
 2. Run `~/.local/bin/dynamic_lock.sh --setup`. It selects one paired phone and saves its address only in `~/.config/dynamic_lock/config`. If several phones are paired, set `PHONE_ADDRESS` privately to choose one first. Do not publish that file.
@@ -84,6 +106,7 @@ that mode.
 | Startup or recovery | Wait for at least three fresh near readings over at least ten seconds. Starting with the phone absent never locks. |
 | Connection RSSI at/below away threshold | Require the median of three readings to be weak, plus sustained weak reports for 30 seconds. |
 | Remote connection timeout | Count as absence evidence only after BlueZ pairing/adapter checks and a successful local HCI controller read. Repeated timeouts must span the departure period. |
+| Brief gap in Android advertisements | Wait for a fresh packet without reusing the old reading or starting an absence timer early. Sustained silence while the local scan is active can count as departure. |
 | Value between thresholds or a near reading | Cancel pending departure immediately; confirm a stable near return before re-arming after a lock. |
 | No samples, unavailable RSSI, protocol error, permission failure, refused service, missing pairing, or local Bluetooth fault | `UNKNOWN`; clear departure evidence and require fresh nearby arming. Retry with delays capped at 30 seconds. |
 | Confirmed departure | Recheck fresh sensor evidence, GNOME lock settings, and idleness before requesting a lock. |
@@ -124,10 +147,12 @@ Config is data, never sourced or evaluated. Invalid values and duplicate setting
 | Command | Purpose |
 |---|---|
 | `--setup` | Select a paired phone for the configured backend and save its identity privately; no locking. |
+| `--setup-companion` | Match the private Android setup key to a live advertisement before saving it. |
 | `--doctor` | One connection reading, local controller health, GNOME API/settings checks; never locks. |
 | `--probe` | 30-second measurement/arming dry-run; use `--dry-run` for a full departure cycle. |
 | `--dry-run [--duration SECONDS]` | Full monitor with no lock actuator; omit duration to run until Ctrl+C. |
 | `--enable` | Check readiness, enable login startup, and start automatic monitoring. |
+| `--trial` | Check readiness and start a 30-minute real-lock trial without enabling login startup. |
 | `--disable` | Stop the automatic service and disable login startup. |
 | `--status` | Show activation plus fresh daemon/dry-run state, signal units, age, and inhibition reason. Historical state is not presented as live. |
 | `--pause` / `--resume` | Signal only the running service's main process. Idempotent; resume requires new arming. |
@@ -166,7 +191,7 @@ journalctl --user -u dynamic_lock.service -b
 
 Identifiers stay in the private config and in-memory BlueZ/socket calls. Runtime status and diagnostics omit phone names, addresses, service records, and raw D-Bus error strings. There is no telemetry. Never publish raw `bluetoothctl` output or your configuration.
 
-The sensor opens its own SDP channel and sends a small validated request. It does not start discovery, connect audio/network profiles, reset the controller, or disconnect other applications' connections. The SDP socket requires encryption, and each reading verifies the connection handle, paired peer and authenticated/encrypted controller flags. This does not establish physical presence or relay resistance. Keep normal GNOME idle locking and use **Super+L** when you need an immediate lock.
+The Classic sensor opens its own encrypted SDP channel and verifies each connection reading. The Android sensor requests a shared LE scan from BlueZ and filters for rotating authenticated advertisements. It releases only its own discovery session. Neither signal establishes physical presence or prevents radio relay. Keep normal GNOME idle locking and use **Super+L** when you need an immediate lock.
 
 The user service retains read-only home/system access, a private runtime directory, `NoNewPrivileges`, a private temporary directory, and memory/CPU limits. Unix and Bluetooth sockets remain allowed for desktop integration and the sensor. No system-wide service or new capabilities are installed.
 
