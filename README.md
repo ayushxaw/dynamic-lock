@@ -2,7 +2,7 @@
 
 Lock your Ubuntu GNOME laptop when you walk away with your phone. Dynamic Lock checks Bluetooth signal and waits until the laptop is idle. It sends one lock request per departure and re-arms when the phone comes back. Unlock your laptop normally, even if the phone is still away.
 
-**[Download the Android APK](https://github.com/ayushxaw/dynamic-lock/releases/download/companion-v0.2.0/dynamic-lock.apk)** · [Release and Ubuntu source](https://github.com/ayushxaw/dynamic-lock/releases/tag/companion-v0.2.0) · [Android setup and troubleshooting](android/README.md)
+**[Download the Android APK](https://github.com/ayushxaw/dynamic-lock/releases/download/companion-v0.2.0/dynamic-lock.apk)** · [Patched Ubuntu release](https://github.com/ayushxaw/dynamic-lock/releases/tag/companion-v0.2.1) · [Android setup and troubleshooting](android/README.md)
 
 The Android companion uses Bluetooth Low Energy (BLE) and works independently of Wi-Fi. It needs Android 12 or newer, BLE advertising support, and Ubuntu GNOME with BlueZ. Android system pairing, administrator access, and a cloud account are unnecessary.
 
@@ -12,7 +12,7 @@ The Android companion uses Bluetooth Low Energy (BLE) and works independently of
 2. Install the matching Ubuntu release:
 
    ```bash
-   git clone --branch companion-v0.2.0 https://github.com/ayushxaw/dynamic-lock.git
+   git clone --branch companion-v0.2.1 https://github.com/ayushxaw/dynamic-lock.git
    cd dynamic-lock
    bash install.sh
    ~/.local/bin/dynamic_lock.sh --setup-companion
@@ -24,7 +24,7 @@ The Android companion uses Bluetooth Low Energy (BLE) and works independently of
 
 Installation leaves automatic locking disabled. Once enabled, the service starts with your Ubuntu graphical session and waits for fresh nearby readings before arming. Keep Bluetooth presence running on the phone and restart it after a phone reboot. Use `--pause` before stopping the phone beacon if you plan to keep using the laptop.
 
-Version 0.2.0 is the current public preview. The maintainer confirmed a real lock on the test setup. See the [verification record](VERIFICATION.md) for what was observed and what still needs testing.
+The current preview pairs Android app 0.2.0 with Ubuntu release `companion-v0.2.1`. The maintainer confirmed a real lock on the test setup. See the [verification record](VERIFICATION.md) for what was observed and what still needs testing.
 
 ## How the project evolved
 
@@ -61,7 +61,7 @@ Run the installer and monitor **as your normal desktop user**, without sudo. No 
 ## Set up app-free Bluetooth Classic
 
 ```bash
-git clone --branch companion-v0.2.0 https://github.com/ayushxaw/dynamic-lock.git
+git clone --branch companion-v0.2.1 https://github.com/ayushxaw/dynamic-lock.git
 cd dynamic-lock
 ./install.sh
 ```
