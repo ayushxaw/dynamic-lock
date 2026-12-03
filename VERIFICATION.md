@@ -177,3 +177,12 @@ beside the laptop. The journal showed sustained beacon loss before the lock
 requests. The patched laptop waited through missing packets on restart and
 re-armed once nearby readings returned. All 105 automated tests passed,
 including a regression test that checks both missing and weak beacons.
+
+For Ubuntu 0.2.2, all 111 automated tests passed locally and GitHub CI passed
+for the paired-check code. On the test laptop, the paired phone replied
+during an advertisement gap and the monitor withheld locking. In a physical
+walk-away test, both checks stopped reaching the phone. The monitor made one
+lock request, GNOME and logind reported the session locked, and no second
+request was sent before a nearby return re-armed it. The monitor logged
+`LOCK_UNCONFIRMED` despite the actual lock. Longer desk tests, additional
+phone models and battery behavior are still unverified.

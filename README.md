@@ -2,7 +2,7 @@
 
 Lock your Ubuntu GNOME laptop when you walk away with your phone. Dynamic Lock checks Bluetooth signal and waits until the laptop is idle. It sends one lock request per departure and re-arms when the phone comes back. Unlock your laptop normally, even if the phone is still away.
 
-**[Download the Android APK](https://github.com/ayushxaw/dynamic-lock/releases/download/companion-v0.2.0/dynamic-lock.apk)** · [Patched Ubuntu release](https://github.com/ayushxaw/dynamic-lock/releases/tag/companion-v0.2.1) · [Android setup and troubleshooting](android/README.md)
+**[Download the Android APK](https://github.com/ayushxaw/dynamic-lock/releases/download/companion-v0.2.2/dynamic-lock.apk)** · [Ubuntu release](https://github.com/ayushxaw/dynamic-lock/releases/tag/companion-v0.2.2) · [Android setup and troubleshooting](android/README.md)
 
 The Android companion uses Bluetooth Low Energy (BLE) and works independently of Wi-Fi. It needs Android 12 or newer, BLE advertising support, and Ubuntu GNOME with BlueZ. Android system pairing, administrator access, and a cloud account are unnecessary.
 
@@ -12,7 +12,7 @@ The Android companion uses Bluetooth Low Energy (BLE) and works independently of
 2. Install the matching Ubuntu release:
 
    ```bash
-   git clone --branch companion-v0.2.1 https://github.com/ayushxaw/dynamic-lock.git
+   git clone --branch companion-v0.2.2 https://github.com/ayushxaw/dynamic-lock.git
    cd dynamic-lock
    bash install.sh
    ~/.local/bin/dynamic_lock.sh --setup-companion
@@ -24,11 +24,11 @@ The Android companion uses Bluetooth Low Energy (BLE) and works independently of
 
 Installation leaves automatic locking disabled. Once enabled, the service starts with your Ubuntu graphical session and waits for fresh nearby readings before arming. Keep Bluetooth presence running on the phone and restart it after a phone reboot. Use `--pause` before stopping the phone beacon if you plan to keep using the laptop.
 
-The current preview pairs Android app 0.2.0 with Ubuntu release `companion-v0.2.1`. The maintainer confirmed a real lock on the test setup. See the [verification record](VERIFICATION.md) for what was observed and what still needs testing.
+The current preview pairs Android app 0.2.0 with Ubuntu release `companion-v0.2.2`. If the phone goes out of beacon range before enough weak readings arrive, try the [optional paired Bluetooth check](android/README.md#optional-paired-bluetooth-cross-check). A real walk-away test with that check produced one lock request and re-armed after the phone returned. See the [verification record](VERIFICATION.md) for the limits of that test.
 
 ## How the project evolved
 
-Dynamic Lock started as a personal Linux project inspired by Windows Dynamic Lock. The existing repo experimented with shell scripts and Bluetooth reconnect/scan strategies. KDE Connect and GSConnect provided a useful disconnect signal, but phones could stay reachable across the house on the same Wi-Fi. App-free Bluetooth Classic then used an encrypted SDP connection to measure signal and reconnect, which worked on some runs but proved unreliable as the primary path for the test phone. The Android companion gives the laptop an explicit BLE beacon to listen for. Live testing revealed missed packets and a GNOME confirmation mismatch, which led to short-gap handling and one lock request per departure. AI assisted with the implementation, documentation, and test design. The maintainer performed the physical phone tests and confirmed the real lock.
+Dynamic Lock started as a personal Linux project inspired by Windows Dynamic Lock. The existing repo experimented with shell scripts and Bluetooth reconnect/scan strategies. KDE Connect and GSConnect provided a useful disconnect signal, but phones could stay reachable across the house on the same Wi-Fi. App-free Bluetooth Classic then used an encrypted SDP connection to measure signal and reconnect, which worked on some runs but proved unreliable as the primary path for the test phone. The Android companion gives the laptop an explicit BLE beacon to listen for. Real tests found that missing packets could cause false locks and that some departures lost the signal too quickly to measure sustained weak readings. The optional paired check uses a direct connection to resolve those cases when supported. A GNOME confirmation mismatch also led to one lock request per departure, so manual unlocking remains usable while the phone is away. AI assisted with implementation, documentation, and test design. The maintainer performed the physical phone tests.
 
 The app-free Bluetooth Classic and [GSConnect](docs/GSCONNECT.md) modes are still available. The rest of this README describes the common behavior and the additional setup for those modes.
 
@@ -61,7 +61,7 @@ Run the installer and monitor **as your normal desktop user**, without sudo. No 
 ## Set up app-free Bluetooth Classic
 
 ```bash
-git clone --branch companion-v0.2.1 https://github.com/ayushxaw/dynamic-lock.git
+git clone --branch companion-v0.2.2 https://github.com/ayushxaw/dynamic-lock.git
 cd dynamic-lock
 ./install.sh
 ```
