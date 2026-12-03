@@ -171,3 +171,9 @@ phone restart, and dual-adapter behavior need physical follow-up.
 For 0.2.0, the Ubuntu suite passed 104 tests, including cases for missing beacons,
 clock changes, a timed trial, and one request per departure. The APK built
 successfully, and its signing certificate matched the previous release.
+
+For the Ubuntu 0.2.1 patch, the maintainer reported false locks with the phone
+beside the laptop. The journal showed sustained beacon loss before the lock
+requests. The patched laptop waited through missing packets on restart and
+re-armed once nearby readings returned. All 105 automated tests passed,
+including a regression test that checks both missing and weak beacons.

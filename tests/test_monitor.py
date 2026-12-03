@@ -61,6 +61,30 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(m.machine.last_sample_at, 55000)
         self.assertFalse(m._guard(m.worker.generation))
 
+    def test_missing_android_beacons_never_lock_and_clear_pending_departure(self):
+        m = self.monitor
+        m.backend = 'companion'
+        m.dry_run = False
+        m.desktop.idle.side_effect = lambda callback: callback(2000)
+        self.arm_and_depart()
+        with patch('dynamic_lock_monitor.time.monotonic', return_value=60) as clock, \
+                patch('dynamic_lock_monitor.lock_settings_problem', return_value=None):
+            for now in range(60, 121, 5):
+                clock.return_value = now
+                m._received(Sample('absent', 'Local scan active.'))
+            self.assertFalse(m.machine.armed)
+            self.assertIsNone(m.machine.away_since)
+            self.assertEqual(m.counts['lock_decisions'], 0)
+            m.desktop.lock.assert_not_called()
+            for now in (125, 130, 135):
+                clock.return_value = now
+                m._received(Sample('measured', 'Fresh beacon.', 0))
+            self.assertTrue(m.machine.armed)
+            for now in range(140, 181, 5):
+                clock.return_value = now
+                m._received(Sample('measured', 'Weak beacon.', -15))
+            m.desktop.lock.assert_called_once()
+
     def test_late_idle_result_after_adapter_loss_cannot_lock(self):
         self.arm_and_depart()
         m = self.monitor

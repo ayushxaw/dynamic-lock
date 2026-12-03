@@ -2,7 +2,7 @@
 
 Lock your Ubuntu GNOME laptop when you walk away with your phone. Dynamic Lock checks Bluetooth signal and waits until the laptop is idle. It sends one lock request per departure and re-arms when the phone comes back. Unlock your laptop normally, even if the phone is still away.
 
-**[Download the Android APK](https://github.com/ayushxaw/dynamic-lock/releases/download/companion-v0.2.0/dynamic-lock.apk)** · [Release and Ubuntu source](https://github.com/ayushxaw/dynamic-lock/releases/tag/companion-v0.2.0) · [Android setup and troubleshooting](android/README.md)
+**[Download the Android APK](https://github.com/ayushxaw/dynamic-lock/releases/download/companion-v0.2.0/dynamic-lock.apk)** · [Patched Ubuntu release](https://github.com/ayushxaw/dynamic-lock/releases/tag/companion-v0.2.1) · [Android setup and troubleshooting](android/README.md)
 
 The Android companion uses Bluetooth Low Energy (BLE) and works independently of Wi-Fi. It needs Android 12 or newer, BLE advertising support, and Ubuntu GNOME with BlueZ. Android system pairing, administrator access, and a cloud account are unnecessary.
 
@@ -12,7 +12,7 @@ The Android companion uses Bluetooth Low Energy (BLE) and works independently of
 2. Install the matching Ubuntu release:
 
    ```bash
-   git clone --branch companion-v0.2.0 https://github.com/ayushxaw/dynamic-lock.git
+   git clone --branch companion-v0.2.1 https://github.com/ayushxaw/dynamic-lock.git
    cd dynamic-lock
    bash install.sh
    ~/.local/bin/dynamic_lock.sh --setup-companion
@@ -24,7 +24,7 @@ The Android companion uses Bluetooth Low Energy (BLE) and works independently of
 
 Installation leaves automatic locking disabled. Once enabled, the service starts with your Ubuntu graphical session and waits for fresh nearby readings before arming. Keep Bluetooth presence running on the phone and restart it after a phone reboot. Use `--pause` before stopping the phone beacon if you plan to keep using the laptop.
 
-Version 0.2.0 is the current public preview. The maintainer confirmed a real lock on the test setup. See the [verification record](VERIFICATION.md) for what was observed and what still needs testing.
+The current preview pairs Android app 0.2.0 with Ubuntu release `companion-v0.2.1`. The maintainer confirmed a real lock on the test setup. See the [verification record](VERIFICATION.md) for what was observed and what still needs testing.
 
 ## How the project evolved
 
@@ -61,7 +61,7 @@ Run the installer and monitor **as your normal desktop user**, without sudo. No 
 ## Set up app-free Bluetooth Classic
 
 ```bash
-git clone --branch companion-v0.2.0 https://github.com/ayushxaw/dynamic-lock.git
+git clone --branch companion-v0.2.1 https://github.com/ayushxaw/dynamic-lock.git
 cd dynamic-lock
 ./install.sh
 ```
@@ -108,7 +108,7 @@ that mode.
 | Startup or recovery | Wait for at least three fresh near readings over at least ten seconds. Starting with the phone absent never locks. |
 | Connection RSSI at/below away threshold | Require the median of three readings to be weak, plus sustained weak reports for 30 seconds. |
 | Remote connection timeout | Count as absence evidence only after BlueZ pairing/adapter checks and a successful local HCI controller read. Repeated timeouts must span the departure period. |
-| Brief gap in Android advertisements | Wait for a fresh packet without reusing the old reading or starting an absence timer early. Sustained silence while the local scan is active can count as departure. |
+| Missing Android advertisements | A brief gap waits for the next packet. Sustained silence clears departure evidence, even while the local scan reports active. The Android companion needs sustained weak authenticated readings to lock. |
 | Value between thresholds or a near reading | Cancel pending departure immediately; confirm a stable near return before re-arming after a lock. |
 | No samples, unavailable RSSI, protocol error, permission failure, refused service, missing pairing, or local Bluetooth fault | `UNKNOWN`; clear departure evidence and require fresh nearby arming. Retry with delays capped at 30 seconds. |
 | Confirmed departure | Recheck fresh sensor evidence, GNOME lock settings, and idleness before requesting a lock. |
