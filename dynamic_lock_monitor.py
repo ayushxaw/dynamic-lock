@@ -128,7 +128,7 @@ class Monitor:
         self.dry_run, self.duration = dry_run, duration
         self.loop = GLib.MainLoop()
         self.system_bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
-        self.desktop = Desktop(Gio.bus_get_sync(Gio.BusType.SESSION, None))
+        self.desktop = Desktop(Gio.bus_get_sync(Gio.BusType.SESSION, None), self.system_bus)
         self.backend = config.get('BACKEND', 'bluetooth')
         self.classic_target = None
         if self.backend == 'gsconnect':
@@ -356,7 +356,7 @@ class Monitor:
                 self.machine.lock_succeeded(confirmed=success)
                 if success:
                     self.counts['confirmed_locks'] += 1
-                    self.log('GNOME reports lock screen active. Phone return will only re-arm.')
+                    self.log('Desktop reports a confirmed lock. Phone return will only re-arm.')
                 else:
                     self.log('WARN: GNOME lock could not be confirmed. Waiting for phone return before another request.')
                 self._status()
@@ -460,6 +460,7 @@ class Monitor:
         try:
             self.loop.run()
         finally:
+            self.desktop.close()
             for bus, subscription in self.subscriptions:
                 bus.signal_unsubscribe(subscription)
             for source in self.sources:

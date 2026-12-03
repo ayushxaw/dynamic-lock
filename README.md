@@ -112,7 +112,8 @@ that mode.
 | Value between thresholds or a near reading | Cancel pending departure immediately; confirm a stable near return before re-arming after a lock. |
 | No samples, unavailable RSSI, protocol error, permission failure, refused service, missing pairing, or local Bluetooth fault | `UNKNOWN`; clear departure evidence and require fresh nearby arming. Retry with delays capped at 30 seconds. |
 | Confirmed departure | Recheck fresh sensor evidence, GNOME lock settings, and idleness before requesting a lock. |
-| Lock request | Send one request per departure. An acknowledged GNOME `Lock` request and `GetActive=true` confirm it. If confirmation is missing, wait for the phone to return before requesting another lock. |
+| Lock request | Send one request per departure. Check the graphical session's locked state after requesting a lock. If confirmation is missing, wait for the phone to return before requesting another lock. |
+| Lock notification | After a confirmed lock, Dynamic Lock sends a notification when you unlock. Manual locks, dry runs and unverified requests do not send one. Check GNOME's notification list if banners are off. |
 | Confirmed return | Re-arm after five seconds of near evidence; never unlock. |
 | Suspend/resume or a long scheduling gap | Discard old readings and delayed worker results; close only our sockets; require fresh arming. User pause survives suspend. |
 
