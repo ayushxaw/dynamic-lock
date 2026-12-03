@@ -10,7 +10,13 @@ The app broadcasts a Bluetooth Low Energy beacon. Ubuntu checks its signal stren
 
 If the phone detects presence but the laptop never arms, inspect the signal readings in dry run. Adjust `COMPANION_NEAR_DBM` (default −67) and `COMPANION_AWAY_DBM` (default −80) in the private Ubuntu config based on your readings, keeping the away value lower. The values describe signal strength, not a fixed distance. Bluetooth interference, a stopped app, or aggressive Android background restrictions can interrupt monitoring. The app keeps a partial wake lock while broadcasting to rotate its token, so test battery use and screen-off behavior on your phone. Restart presence after a phone reboot or if Android stops it.
 
-The laptop locks only on sustained weak authenticated readings. A stretch with no beacons disarms monitoring until the phone is seen nearby again. This avoids false locks when the phone or laptop drops Bluetooth reports, but a quick exit straight out of range may require locking manually.
+In beacon-only mode, the laptop locks only on sustained weak authenticated readings. A stretch with no beacons disarms monitoring until the phone is seen nearby again. This avoids false locks when the phone or laptop drops Bluetooth reports, but a quick exit straight out of range may require locking manually.
+
+### Optional paired Bluetooth cross-check
+
+If the beacon disappears before enough weak readings arrive, pair the **same Android phone** in Ubuntu's Bluetooth settings and set `COMPANION_CLASSIC_ADDRESS` to that paired address in `~/.config/dynamic_lock/config`. The app key is still required. Start a dry run with both signals available nearby, then do separate desk and walk-away checks. The address stays private and is cleared if you set up a companion key again.
+
+Once an encrypted paired connection has worked with a nearby beacon, repeated direct connection timeouts with a healthy controller can corroborate beacon loss. A paired reply cancels the departure, and local Bluetooth faults clear the evidence. This may lock farther away than beacon RSSI alone, and phones without reliable paired Classic Bluetooth support should leave the setting blank.
 
 The app has no Internet permission. It broadcasts a short tag derived from a shared random key and the current five-second time slot. The key is not sent over Bluetooth. A nearby observer can replay or relay a recent tag, so this is a convenience lock, never an unlock or authentication factor. Local scan faults reset arming where BlueZ reports them.
 

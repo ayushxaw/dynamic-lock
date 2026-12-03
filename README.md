@@ -108,7 +108,7 @@ that mode.
 | Startup or recovery | Wait for at least three fresh near readings over at least ten seconds. Starting with the phone absent never locks. |
 | Connection RSSI at/below away threshold | Require the median of three readings to be weak, plus sustained weak reports for 30 seconds. |
 | Remote connection timeout | Count as absence evidence only after BlueZ pairing/adapter checks and a successful local HCI controller read. Repeated timeouts must span the departure period. |
-| Missing Android advertisements | A brief gap waits for the next packet. Sustained silence clears departure evidence, even while the local scan reports active. The Android companion needs sustained weak authenticated readings to lock. |
+| Missing Android advertisements | A brief gap waits for the next packet. By default, sustained silence clears departure evidence. An optional [paired Bluetooth cross-check](android/README.md#optional-paired-bluetooth-cross-check) can corroborate absence with repeated direct connection timeouts. |
 | Value between thresholds or a near reading | Cancel pending departure immediately; confirm a stable near return before re-arming after a lock. |
 | No samples, unavailable RSSI, protocol error, permission failure, refused service, missing pairing, or local Bluetooth fault | `UNKNOWN`; clear departure evidence and require fresh nearby arming. Retry with delays capped at 30 seconds. |
 | Confirmed departure | Recheck fresh sensor evidence, GNOME lock settings, and idleness before requesting a lock. |

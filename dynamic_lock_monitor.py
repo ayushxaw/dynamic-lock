@@ -23,7 +23,7 @@ except (ImportError, ValueError):
 
 from dynamic_lock_bluetooth import ConnectionSensor, Sample, SensorError, select_target, select_paired_phone
 from dynamic_lock_config import ConfigError, read_config, save_gsconnect_selection, save_bluetooth_selection, save_companion_selection
-from dynamic_lock_companion import CompanionSensor
+from dynamic_lock_companion import CompanionSensor, PairedCrossCheck
 from dynamic_lock_desktop import Desktop, lock_settings_problem
 from dynamic_lock_gsconnect import GSConnectSensor, select_phone, SERVICE as GSCONNECT, PATH as GSCONNECT_PATH, DEVICE as GSCONNECT_DEVICE, NM, NM_PATH
 from dynamic_lock_state import PresenceMachine
@@ -45,8 +45,9 @@ def sleep_offset():
 
 
 class BluezTarget:
-    def __init__(self, bus, address):
+    def __init__(self, bus, address, adapter=None):
         self.bus, self.address = bus, address
+        self.adapter = adapter
         self.target = None
 
     def __call__(self):
@@ -56,6 +57,8 @@ class BluezTarget:
         except GLib.Error as error:
             raise SensorError('BlueZ unavailable; enable Bluetooth and check the bluetooth service. Retrying automatically.') from error
         self.target = select_target(objects, self.address)
+        if self.adapter is not None and self.target.adapter_path != self.adapter():
+            raise SensorError('Paired phone is on a different adapter from the companion scan.')
         return self.target
 
 
@@ -127,13 +130,20 @@ class Monitor:
         self.system_bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
         self.desktop = Desktop(Gio.bus_get_sync(Gio.BusType.SESSION, None))
         self.backend = config.get('BACKEND', 'bluetooth')
+        self.classic_target = None
         if self.backend == 'gsconnect':
             self.target = GSConnectSensor(self.desktop.bus, self.system_bus,
                 config.get('GSCONNECT_DEVICE_ID', ''), config.get('GSCONNECT_DEVICE_NAME', ''))
             self.worker = RadioWorker(self.target)
         elif self.backend == 'companion':
             self.target = CompanionSensor(self.system_bus, config['COMPANION_KEY'])
-            self.worker = RadioWorker(self.target)
+            address = config.get('COMPANION_CLASSIC_ADDRESS')
+            sensor = self.target
+            if address:
+                self.classic_target = BluezTarget(self.system_bus, address, lambda: self.target.adapter)
+                sensor = PairedCrossCheck(self.target, ConnectionSensor(self.classic_target),
+                                          config['RSSI_NEAR_THRESHOLD'], config['AWAY_CONFIRM_SECONDS'])
+            self.worker = RadioWorker(sensor)
         else:
             self.target = BluezTarget(self.system_bus, config['PHONE_ADDRESS'])
             self.worker = RadioWorker(ConnectionSensor(self.target))
@@ -153,7 +163,8 @@ class Monitor:
         self.previous_status = None
         self.subscriptions = []
         self.sources = []
-        self.counts = dict.fromkeys(('measured', 'absent', 'connected', 'disconnected', 'unknown', 'pending', 'lock_decisions', 'confirmed_locks'), 0)
+        self.counts = dict.fromkeys(('measured', 'absent', 'connected', 'disconnected', 'unknown', 'pending',
+                                    'classic_present', 'corroborated_absent', 'lock_decisions', 'confirmed_locks'), 0)
         self.started = time.monotonic()
 
     @staticmethod
@@ -211,6 +222,7 @@ class Monitor:
 
     def _companion_changed(self, _bus, _sender, path, _iface, name, parameters):
         values = parameters.unpack()
+        paired = self.classic_target.target if self.classic_target else None
         if name == 'NameOwnerChanged':
             self.invalidate('BlueZ restarted; fresh Android beacons required.')
         elif name == 'InterfacesAdded':
@@ -218,10 +230,14 @@ class Monitor:
         elif name == 'InterfacesRemoved':
             if values[0] == self.target.adapter and ADAPTER in values[1]:
                 self.invalidate('BLE adapter removed; fresh arming required.')
+            elif paired and values[0] == paired.device_path and DEVICE in values[1]:
+                self.invalidate('Paired phone removed; fresh arming required.')
         else:
             interface, changed, invalid = values
             if interface == DEVICE:
                 self.target.observe(path, changed)
+                if paired and path == paired.device_path and ((changed.keys() | set(invalid)) & {'Paired', 'Blocked', 'Adapter'}):
+                    self.invalidate('Paired phone settings changed; fresh arming required.')
             elif interface == ADAPTER and path == self.target.adapter and (
                     changed.get('Powered') is False or changed.get('Discovering') is False or
                     'Powered' in invalid or 'Discovering' in invalid):
@@ -270,8 +286,11 @@ class Monitor:
             # An active scan and silence cannot distinguish an absent phone
             # from the nearby phone ceasing to advertise or dropped reports.
             self.machine.unknown('Android beacon missing; waiting for fresh nearby readings before locking.')
+        elif sample.kind == 'classic_present':
+            self.machine.retain_presence(now * 1000, sample.reason)
         else:
-            self.machine.accept(sample.kind, now * 1000, sample.rssi, sample.reason)
+            kind = 'absent' if sample.kind == 'corroborated_absent' else sample.kind
+            self.machine.accept(kind, now * 1000, sample.rssi, sample.reason)
         self.faults = min(4, self.faults + 1) if sample.kind == 'unknown' else 0
         delay = min(30, self.config['POLL_SECONDS'] * 2 ** max(0, self.faults - 1))
         # Keep the normal cadence relative to sample start; slow operations never
@@ -286,7 +305,8 @@ class Monitor:
 
     def _guard(self, generation):
         return (generation == self.worker.generation and not self.stopping and not self.paused
-                and not self.sleeping and self.health in ('measured', 'absent', 'connected', 'disconnected')
+                and not self.sleeping and self.health in ('measured', 'absent', 'connected', 'disconnected',
+                                                         'corroborated_absent')
                 and self.machine.last_sample_at is not None
                 and 0 <= milliseconds() - self.machine.last_sample_at <= 3000
                 and self.machine.away_since is not None)
@@ -364,6 +384,12 @@ class Monitor:
                   'reason': reason, 'sensor_reason': self.sensor_reason, 'counts': self.counts}
         if self.backend == 'bluetooth':
             status.update(self.worker.sensor.connection_status())
+        elif self.classic_target is not None:
+            sensor = self.worker.sensor
+            verified_at = sensor.verified_at
+            status['paired_check'] = ('verified recently' if verified_at is not None
+                                      and time.monotonic() - verified_at <= sensor.proof_lifetime
+                                      else 'waiting for a verified reply alongside a nearby beacon')
         try:
             temporary = str(self.state_path) + '.tmp'
             with open(temporary, 'w', encoding='utf-8') as output:

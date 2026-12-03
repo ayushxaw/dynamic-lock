@@ -85,6 +85,24 @@ class MonitorTests(unittest.TestCase):
                 m._received(Sample('measured', 'Weak beacon.', -15))
             m.desktop.lock.assert_called_once()
 
+    def test_paired_reply_cancels_confirmed_loss_but_sustained_dual_loss_can_lock(self):
+        m = self.monitor
+        m.backend = 'companion'
+        m.desktop.idle.side_effect = lambda callback: callback(2000)
+        self.arm_and_depart()
+        with patch('dynamic_lock_monitor.time.monotonic', return_value=60) as clock, \
+                patch('dynamic_lock_monitor.lock_settings_problem', return_value=None):
+            m._received(Sample('classic_present', 'Paired phone replied.'))
+            self.assertTrue(m.machine.armed)
+            self.assertIsNone(m.machine.raw)
+            self.assertIsNone(m.machine.away_since)
+            self.assertEqual(m.counts['lock_decisions'], 0)
+            for now in range(65, 96, 5):
+                clock.return_value = now
+                m._received(Sample('corroborated_absent', 'Both Bluetooth checks indicate loss.'))
+            self.assertEqual(m.counts['lock_decisions'], 1)
+            self.assertTrue(m.machine.locked_once)
+
     def test_late_idle_result_after_adapter_loss_cannot_lock(self):
         self.arm_and_depart()
         m = self.monitor

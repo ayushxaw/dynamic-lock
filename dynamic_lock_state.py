@@ -50,6 +50,20 @@ class PresenceMachine:
     def observe(self, rssi, now_ms):
         return self.accept('measured', now_ms, rssi)
 
+    def retain_presence(self, now_ms, reason):
+        """A paired reply vetoes departure without fabricating a BLE RSSI."""
+        if self.last_sample_at is None or not 0 < now_ms - self.last_sample_at <= self.stale_ms:
+            self.unknown(reason)
+            return
+        self.last_sample_at = now_ms
+        self.history.clear()
+        self.raw = self.filtered = None
+        self.near_since = self.return_since = None
+        self.near_count = 0
+        self._cancel_away()
+        self.state = 'PAIRED_REACHABLE' if self.armed else 'WAITING_FOR_NEAR'
+        self.reason = reason
+
     def accept(self, kind, now_ms, rssi=None, reason=''):
         valid_kinds = ('connected', 'disconnected') if self.connection_mode else ('measured', 'absent')
         if kind not in valid_kinds or (kind == 'measured' and
