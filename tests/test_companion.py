@@ -2,7 +2,8 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
-from dynamic_lock_companion import ADAPTER, UUID, CompanionSensor, beacon_token, valid_token
+from dynamic_lock_bluetooth import Sample
+from dynamic_lock_companion import ADAPTER, UUID, CompanionSensor, PairedCrossCheck, beacon_token, valid_token
 
 
 class CompanionTests(unittest.TestCase):
@@ -44,3 +45,51 @@ class CompanionTests(unittest.TestCase):
             self.assertEqual(sensor.sample().kind, 'unknown')
         self.assertIsNone(sensor.adapter)
         sensor.call.assert_called_once_with(self.adapter, ADAPTER, 'StopDiscovery')
+
+
+class PairedCrossCheckTests(unittest.TestCase):
+    def setUp(self):
+        self.near = Sample('measured', 'Nearby beacon.', -64)
+        self.missing = Sample('absent', 'No beacon.')
+        self.reply = Sample('measured', 'Paired phone replied.', 0)
+        self.timeout = Sample('absent', 'Paired phone timed out.')
+        self.beacon = Mock()
+        self.classic = Mock()
+        self.sensor = PairedCrossCheck(self.beacon, self.classic, -83, 30)
+
+    def establish(self):
+        self.beacon.sample.return_value = self.near
+        self.classic.sample.return_value = self.reply
+        self.assertEqual(self.sensor.sample(), self.near)
+        self.assertIsNotNone(self.sensor.verified_at)
+        self.beacon.sample.return_value = self.missing
+
+    def test_startup_silence_requires_previous_proof(self):
+        self.beacon.sample.return_value = self.missing
+        self.assertEqual(self.sensor.sample(), self.missing)
+        self.classic.sample.assert_not_called()
+
+    def test_reply_vetoes_silence_and_timeout_can_corroborate(self):
+        self.establish()
+        self.assertEqual(self.sensor.sample().kind, 'classic_present')
+        self.classic.sample.return_value = self.timeout
+        self.assertEqual(self.sensor.sample().kind, 'corroborated_absent')
+
+    def test_fresh_beacon_during_timeout_vetoes_departure(self):
+        self.establish()
+        self.classic.sample.return_value = self.timeout
+        self.beacon.sample.side_effect = [self.missing, self.near]
+        self.assertEqual(self.sensor.sample(), self.near)
+
+    def test_local_check_failure_discards_verification(self):
+        self.establish()
+        self.classic.sample.return_value = Sample('unknown', 'Local controller failed.')
+        self.assertEqual(self.sensor.sample().kind, 'unknown')
+        self.assertEqual(self.sensor.sample(), self.missing)
+        self.assertEqual(self.classic.sample.call_count, 2)
+
+    def test_old_verification_cannot_confirm_absence(self):
+        self.establish()
+        self.sensor.verified_at -= 91
+        self.assertEqual(self.sensor.sample(), self.missing)
+        self.assertEqual(self.classic.sample.call_count, 1)

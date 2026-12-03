@@ -25,7 +25,7 @@ SETTINGS = {
 }
 OBSOLETE = {'RSSI_DROP_DB', 'DEVICE_ID', 'DEVICE_NAME'}
 TEXT_SETTINGS = {'PHONE_ADDRESS', 'LOCK_CMD', 'BACKEND', 'GSCONNECT_DEVICE_ID', 'GSCONNECT_DEVICE_NAME'}
-TEXT_SETTINGS.add('COMPANION_KEY')
+TEXT_SETTINGS.update(('COMPANION_KEY', 'COMPANION_CLASSIC_ADDRESS'))
 
 
 def read_config(path, require_phone=True):
@@ -86,6 +86,10 @@ def read_config(path, require_phone=True):
     if bluetooth and require_phone and not address:
         raise ConfigError('Set PHONE_ADDRESS in ~/.config/dynamic_lock/config after pairing your phone in Ubuntu Bluetooth settings.')
     if companion:
+        classic_address = config['COMPANION_CLASSIC_ADDRESS'].upper()
+        if classic_address and not re.fullmatch(r'(?:[0-9A-F]{2}:){5}[0-9A-F]{2}', classic_address):
+            raise ConfigError('COMPANION_CLASSIC_ADDRESS must be the paired address of the same Android phone.')
+        config['COMPANION_CLASSIC_ADDRESS'] = classic_address
         if config['COMPANION_AWAY_DBM'] >= config['COMPANION_NEAR_DBM']:
             raise ConfigError('COMPANION_AWAY_DBM must be lower than COMPANION_NEAR_DBM.')
         config['RSSI_NEAR_THRESHOLD'] = config['COMPANION_NEAR_DBM']
@@ -115,7 +119,8 @@ def save_gsconnect_selection(path, device_id):
 def save_companion_selection(path, key):
     if not re.fullmatch(r'[0-9a-fA-F]{32}', key):
         raise ConfigError('The Android setup key must contain exactly 32 hex characters.')
-    _save_selection(path, {'BACKEND': 'companion', 'COMPANION_KEY': key.lower()})
+    _save_selection(path, {'BACKEND': 'companion', 'COMPANION_KEY': key.lower(),
+                           'COMPANION_CLASSIC_ADDRESS': ''})
 
 
 def save_bluetooth_selection(path, address):

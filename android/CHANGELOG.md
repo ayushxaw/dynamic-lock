@@ -1,5 +1,9 @@
 # Android companion releases
 
+## Ubuntu 0.2.2
+
+Added an optional paired Bluetooth check for fast departures and beacon gaps. The phone APK remains at 0.2.0 and uses the same setup key. See the [release](https://github.com/ayushxaw/dynamic-lock/releases/tag/companion-v0.2.2).
+
 ## 0.2.0
 
 - Added **Copy setup key**, a live Bluetooth status panel, and a custom launcher icon.

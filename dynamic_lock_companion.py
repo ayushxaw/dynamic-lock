@@ -112,3 +112,61 @@ class CompanionSensor:
         except GLib.Error:
             self.close()
             return Sample('unknown', 'BlueZ BLE scan unavailable; check laptop Bluetooth and permissions.')
+
+
+class PairedCrossCheck:
+    """Ask the already paired phone directly when its app beacons disappear."""
+
+    def __init__(self, beacon, classic, near_threshold, away_seconds):
+        self.beacon, self.classic = beacon, classic
+        self.near_threshold = near_threshold
+        self.proof_lifetime = max(90, away_seconds + 60)
+        self.verified_at = None
+        self.next_check = 0
+
+    def close(self):
+        self.verified_at = None
+        self.next_check = 0
+        self.classic.close()
+        self.beacon.close()
+
+    def _query_phone(self):
+        try:
+            return self.classic.sample()
+        finally:
+            self.classic.close()
+
+    def sample(self):
+        beacon = self.beacon.sample()
+        now = time.monotonic()
+        if beacon.kind == 'unknown':
+            self.verified_at = None
+            self.next_check = 0
+        elif beacon.kind == 'measured' and beacon.rssi >= self.near_threshold and now >= self.next_check:
+            self.next_check = now + 30
+            check = self._query_phone()
+            self.verified_at = time.monotonic() if check.kind == 'measured' else None
+            # The optional check must not turn a fresh phone beacon into absence.
+            if time.monotonic() - now >= 3:
+                latest = self.beacon.sample()
+                if latest.kind == 'unknown':
+                    self.verified_at = None
+                return latest
+        elif (beacon.kind == 'absent' and self.verified_at is not None
+              and now - self.verified_at <= self.proof_lifetime):
+            check = self._query_phone()
+            if check.kind == 'measured':
+                self.verified_at = time.monotonic()
+            elif check.kind != 'absent':
+                self.verified_at = None
+                return Sample('unknown', 'Paired Bluetooth check failed; fresh nearby readings required.')
+            # A beacon could have arrived while the connection check was running.
+            latest = self.beacon.sample()
+            if latest.kind == 'unknown':
+                self.verified_at = None
+            if latest.kind != 'absent':
+                return latest
+            if check.kind == 'measured':
+                return Sample('classic_present', 'Phone answered the paired Bluetooth check; no lock on beacon silence.')
+            return Sample('corroborated_absent', 'Beacon missing and direct paired Bluetooth connection timed out.')
+        return beacon

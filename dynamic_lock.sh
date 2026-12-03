@@ -126,6 +126,8 @@ try:
         keys = ('mode', 'backend', 'state', 'sensor', 'signal_units', 'raw_rssi', 'median_rssi', 'reading_age_seconds', 'reason', 'sensor_reason')
         if state.get('backend') == 'bluetooth':
             keys += ('sdp_connection_attempts', 'last_connection_attempt_age_seconds')
+        if 'paired_check' in state:
+            keys += ('paired_check',)
         for key in keys:
             print(f'{key}: {state.get(key)}')
 except (OSError, ValueError, KeyError):
