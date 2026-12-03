@@ -1,7 +1,9 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from dynamic_lock_desktop import Desktop
+from gi.repository import GLib
+
+from dynamic_lock_desktop import Desktop, LOGIN_SESSION, NOTIFICATIONS
 
 
 class DesktopTests(unittest.TestCase):
@@ -78,6 +80,62 @@ class LockAcknowledgementTests(unittest.TestCase):
             desktop.lock('true', lambda: True, result)
         self.assertEqual(desktop.call.call_args.args[3], 'Lock')
         result.assert_called_once_with(True)
+
+
+class LockNotificationTests(unittest.TestCase):
+    session = '/org/freedesktop/login1/session/_38'
+
+    def setUp(self):
+        self.system_bus = Mock()
+        self.system_bus.signal_subscribe.return_value = 17
+        self.desktop = Desktop(Mock(), self.system_bus)
+        self.desktop._display_session = lambda callback: callback(self.session)
+        self.result = Mock()
+
+    def test_lost_lock_reply_can_notify_once_after_confirmed_unlock(self):
+        states = iter((False, True, True))
+        self.desktop._locked_hint = lambda _path, callback: callback(next(states))
+        calls = []
+
+        def call(destination, path, interface, method, callback, parameters=None):
+            calls.append((destination, method, parameters))
+            if method == 'Lock':
+                callback(None)  # GNOME did lock, but the method returned an error.
+        self.desktop.call = call
+
+        with patch('dynamic_lock_desktop.lock_settings_problem', return_value=None):
+            self.desktop.lock('', lambda: True, self.result)
+
+        self.result.assert_called_once_with(True)
+        self.assertEqual([method for _, method, _ in calls], ['Lock'])
+        subscription = self.system_bus.signal_subscribe.call_args.args
+        self.assertEqual(subscription[3:5], (self.session, LOGIN_SESSION))
+        changed = subscription[-1]
+        for locked in (True, False, False):
+            changed(None, None, self.session, None, None, GLib.Variant('(sa{sv}as)', (
+                LOGIN_SESSION, {'LockedHint': GLib.Variant('b', locked)}, [])))
+        self.system_bus.signal_unsubscribe.assert_called_once_with(17)
+        self.assertEqual([method for _, method, _ in calls], ['Lock', 'Notify'])
+        self.assertEqual(calls[-1][0], NOTIFICATIONS)
+        self.assertEqual(calls[-1][2].unpack()[3], 'Laptop locked by Dynamic Lock')
+
+    def test_already_locked_session_does_not_get_a_notification(self):
+        self.desktop._locked_hint = lambda _path, callback: callback(True)
+        self.desktop.active = lambda callback: callback(True)
+        self.desktop.call = lambda dest, path, interface, method, callback: callback(())
+        with patch('dynamic_lock_desktop.lock_settings_problem', return_value=None):
+            self.desktop.lock('', lambda: True, self.result)
+        self.result.assert_called_once_with(True)
+        self.system_bus.signal_subscribe.assert_not_called()
+
+    def test_acknowledged_request_without_a_lock_transition_does_not_notify(self):
+        self.desktop._locked_hint = lambda _path, callback: callback(False)
+        self.desktop.call = lambda dest, path, interface, method, callback: callback(())
+        with patch('dynamic_lock_desktop.lock_settings_problem', return_value=None), \
+                patch('dynamic_lock_desktop.time.monotonic', side_effect=(0, 4)):
+            self.desktop.lock('', lambda: True, self.result)
+        self.result.assert_called_once_with(False)
+        self.system_bus.signal_subscribe.assert_not_called()
 
 
 class CustomHelperIntegrationTests(unittest.TestCase):
