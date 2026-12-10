@@ -397,8 +397,11 @@ class Monitor:
         if self.backend == 'bluetooth':
             status.update(self.worker.sensor.connection_status())
         elif self.classic_target is not None:
-            status['paired_check'] = ('verified recently' if self.worker.sensor.has_recent_proof(time.monotonic())
+            sensor = self.worker.sensor
+            status['paired_check'] = ('verified recently' if sensor.has_recent_proof(time.monotonic())
                                       else 'waiting for a verified reply alongside a nearby beacon')
+            if sensor.last_check is not None:
+                status['paired_check_detail'] = sensor.last_check.reason
         try:
             temporary = str(self.state_path) + '.tmp'
             with open(temporary, 'w', encoding='utf-8') as output:

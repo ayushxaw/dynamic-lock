@@ -123,18 +123,21 @@ class PairedCrossCheck:
         self.proof_lifetime = max(90, away_seconds + 60)
         self.verified_at = None
         self.next_check = 0
+        self.last_check = None
 
     def close(self):
         self.verified_at = None
         self.next_check = 0
+        self.last_check = None
         self.classic.close()
         self.beacon.close()
 
     def _query_phone(self):
-        try:
-            return self.classic.sample()
-        finally:
-            self.classic.close()
+        check = self.classic.reachability()
+        self.last_check = check
+        if check.kind == 'reachable':
+            self.verified_at = time.monotonic()
+        return check
 
     def has_recent_proof(self, now):
         verified_at = self.verified_at
@@ -147,14 +150,11 @@ class PairedCrossCheck:
             self.verified_at = None
             self.next_check = 0
         elif beacon.kind == 'measured' and beacon.rssi >= self.near_threshold and now >= self.next_check:
-            self.next_check = now + 30
             check = self._query_phone()
-            if check.kind == 'measured':
-                self.verified_at = time.monotonic()
-            elif check.kind != 'absent':
-                self.verified_at = None
-            # A healthy timeout can be the start of departure. Keep a still
-            # valid previous reply so the next check can corroborate the loss.
+            self.next_check = time.monotonic() + (30 if check.kind == 'reachable' else 10)
+            # A refresh while a beacon is still visible is advisory. Keep any
+            # unexpired past reply; loss still requires new, healthy timeouts.
+            # Actual adapter or pairing changes invalidate the whole sensor.
             # The optional check must not turn a fresh phone beacon into absence.
             if time.monotonic() - now >= 3:
                 latest = self.beacon.sample()
@@ -163,18 +163,16 @@ class PairedCrossCheck:
                 return latest
         elif beacon.kind == 'absent' and self.has_recent_proof(now):
             check = self._query_phone()
-            if check.kind == 'measured':
-                self.verified_at = time.monotonic()
-            elif check.kind != 'absent':
+            if check.kind not in ('reachable', 'absent'):
                 self.verified_at = None
-                return Sample('unknown', 'Paired Bluetooth check failed; fresh nearby readings required.')
+                return Sample('unknown', 'Paired Bluetooth check inconclusive: ' + check.reason)
             # A beacon could have arrived while the connection check was running.
             latest = self.beacon.sample()
             if latest.kind == 'unknown':
                 self.verified_at = None
             if latest.kind != 'absent':
                 return latest
-            if check.kind == 'measured':
+            if check.kind == 'reachable':
                 return Sample('classic_present', 'Phone answered the paired Bluetooth check; no lock on beacon silence.')
             return Sample('corroborated_absent', 'Beacon missing and direct paired Bluetooth connection timed out.')
         return beacon

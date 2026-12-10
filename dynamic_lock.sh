@@ -128,6 +128,8 @@ try:
             keys += ('sdp_connection_attempts', 'last_connection_attempt_age_seconds')
         if 'paired_check' in state:
             keys += ('paired_check',)
+        if 'paired_check_detail' in state:
+            keys += ('paired_check_detail',)
         for key in keys:
             print(f'{key}: {state.get(key)}')
 except (OSError, ValueError, KeyError):

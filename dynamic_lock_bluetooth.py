@@ -33,7 +33,7 @@ class Target:
 
 @dataclass(frozen=True)
 class Sample:
-    kind: str  # measured/absent (Bluetooth), connected/disconnected (GSConnect), unknown
+    kind: str  # measured, absent, reachable, connected, disconnected, or unknown
     reason: str
     rssi: int | None = None
 
@@ -224,7 +224,7 @@ class ConnectionSensor:
             fcntl.ioctl(hci.fileno(), self.HCIGETCONNINFO, request, True)
         except OSError as error:
             if error.errno == errno.ENOENT:
-                raise LinkLost('Connection disappeared before the RSSI read; checking a fresh connection.') from error
+                raise LinkLost('Connection disappeared before the controller check; checking a fresh connection.') from error
             raise
         handle = struct.unpack_from("=H", request, 8)[0]
         if handle > 0x0EFF or request[10:16] != address or request[16] != 1:
@@ -257,6 +257,17 @@ class ConnectionSensor:
         return Sample("absent", "Remote page/connection timed out; local controller responded.")
 
     def sample(self):
+        return self._sample(measure_rssi=True)
+
+    def reachability(self):
+        """Verify a fresh authenticated L2CAP channel without requiring SDP data or RSSI."""
+        self.close()
+        try:
+            return self._sample(measure_rssi=False)
+        finally:
+            self.close()
+
+    def _sample(self, measure_rssi):
         if not all(hasattr(socket, name) for name in ('AF_BLUETOOTH', 'BTPROTO_L2CAP', 'BTPROTO_HCI', 'HCI_FILTER')):
             return Sample('unknown', 'This Python/kernel build lacks Linux Classic Bluetooth socket support; unsupported configuration.')
         try:
@@ -280,7 +291,8 @@ class ConnectionSensor:
                             return self._connection_timeout()
                         raise
                 try:
-                    self._ping()
+                    if measure_rssi:
+                        self._ping()
                 except OSError as error:
                     self.close()
                     remote_drop = isinstance(error, (TimeoutError, ConnectionResetError, ConnectionAbortedError, BrokenPipeError)) or error.errno in (
@@ -289,7 +301,11 @@ class ConnectionSensor:
                         continue
                     raise
                 try:
-                    rssi = self._rssi()
+                    if measure_rssi:
+                        rssi = self._rssi()
+                    else:
+                        with self._hci() as hci:
+                            self._handle(hci)
                 except LinkLost:
                     self.close()
                     if attempt == 0:
@@ -297,6 +313,8 @@ class ConnectionSensor:
                     raise
                 if self.target_provider() != self.target:
                     raise SensorError("Bluetooth adapter or pairing changed during measurement.")
+                if not measure_rssi:
+                    return Sample('reachable', 'Phone answered an authenticated paired Bluetooth connection.')
                 return Sample("measured", "Encrypted paired connection RSSI received.", rssi)
         except SensorError as error:
             self.close()

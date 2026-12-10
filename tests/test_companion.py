@@ -51,7 +51,7 @@ class PairedCrossCheckTests(unittest.TestCase):
     def setUp(self):
         self.near = Sample('measured', 'Nearby beacon.', -64)
         self.missing = Sample('absent', 'No beacon.')
-        self.reply = Sample('measured', 'Paired phone replied.', 0)
+        self.reply = Sample('reachable', 'Paired phone replied.')
         self.timeout = Sample('absent', 'Paired phone timed out.')
         self.beacon = Mock()
         self.classic = Mock()
@@ -59,7 +59,7 @@ class PairedCrossCheckTests(unittest.TestCase):
 
     def establish(self):
         self.beacon.sample.return_value = self.near
-        self.classic.sample.return_value = self.reply
+        self.classic.reachability.return_value = self.reply
         self.assertEqual(self.sensor.sample(), self.near)
         self.assertIsNotNone(self.sensor.verified_at)
         self.beacon.sample.return_value = self.missing
@@ -67,40 +67,44 @@ class PairedCrossCheckTests(unittest.TestCase):
     def test_startup_silence_requires_previous_proof(self):
         self.beacon.sample.return_value = self.missing
         self.assertEqual(self.sensor.sample(), self.missing)
-        self.classic.sample.assert_not_called()
+        self.classic.reachability.assert_not_called()
 
     def test_reply_vetoes_silence_and_timeout_can_corroborate(self):
         self.establish()
         self.assertEqual(self.sensor.sample().kind, 'classic_present')
-        self.classic.sample.return_value = self.timeout
+        self.classic.reachability.return_value = self.timeout
         self.assertEqual(self.sensor.sample().kind, 'corroborated_absent')
 
     def test_fresh_beacon_during_timeout_vetoes_departure(self):
         self.establish()
-        self.classic.sample.return_value = self.timeout
+        self.classic.reachability.return_value = self.timeout
         self.beacon.sample.side_effect = [self.missing, self.near]
         self.assertEqual(self.sensor.sample(), self.near)
 
     def test_local_check_failure_discards_verification(self):
         self.establish()
-        self.classic.sample.return_value = Sample('unknown', 'Local controller failed.')
+        self.classic.reachability.return_value = Sample('unknown', 'Local controller failed.')
         self.assertEqual(self.sensor.sample().kind, 'unknown')
         self.assertEqual(self.sensor.sample(), self.missing)
-        self.assertEqual(self.classic.sample.call_count, 2)
+        self.assertEqual(self.classic.reachability.call_count, 2)
 
     def test_old_verification_cannot_confirm_absence(self):
         self.establish()
         self.sensor.verified_at -= 91
         self.assertEqual(self.sensor.sample(), self.missing)
-        self.assertEqual(self.classic.sample.call_count, 1)
+        self.assertEqual(self.classic.reachability.call_count, 1)
 
-    def test_departure_during_regular_refresh_does_not_discard_recent_proof(self):
-        self.establish()
-        verified = self.sensor.verified_at
-        self.sensor.next_check = 0
-        self.classic.sample.return_value = self.timeout
-        self.beacon.sample.return_value = self.near
-        self.assertEqual(self.sensor.sample(), self.near)
-        self.assertEqual(self.sensor.verified_at, verified)
-        self.beacon.sample.return_value = self.missing
-        self.assertEqual(self.sensor.sample().kind, 'corroborated_absent')
+    def test_unsuccessful_refresh_under_near_beacon_preserves_proof_for_new_check(self):
+        for failed_refresh in (self.timeout, Sample('unknown', 'Unusable response.')):
+            with self.subTest(refresh=failed_refresh.kind):
+                self.sensor.close()
+                self.establish()
+                verified = self.sensor.verified_at
+                self.sensor.next_check = 0
+                self.classic.reachability.return_value = failed_refresh
+                self.beacon.sample.return_value = self.near
+                self.assertEqual(self.sensor.sample(), self.near)
+                self.assertEqual(self.sensor.verified_at, verified)
+                self.beacon.sample.return_value = self.missing
+                self.classic.reachability.return_value = self.timeout
+                self.assertEqual(self.sensor.sample().kind, 'corroborated_absent')

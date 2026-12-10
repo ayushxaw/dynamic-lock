@@ -18,7 +18,7 @@ If the beacon disappears before enough weak readings arrive, pair the **same And
 
 Once an encrypted paired connection has worked with a nearby beacon, repeated direct connection timeouts with a healthy controller can corroborate beacon loss. After a fast exit, an already armed monitor gives the first paired check a short grace period to finish. It still starts the departure timer only after confirming loss. A paired reply cancels departure, and local Bluetooth faults clear the evidence. This may lock farther away than beacon RSSI alone, and phones without reliable paired Classic Bluetooth support should leave the setting blank.
 
-In `--status`, look for `paired_check: verified recently` alongside `NEAR_ARMED` before a walk-away test. `PAIRED_REACHABLE` means the beacon was missing but the phone replied to the paired check, so no lock was requested for that gap. Check `--logs` if GNOME reports a lock differently from the monitor.
+In `--status`, look for `paired_check: verified recently` alongside `NEAR_ARMED` before a walk-away test. `paired_check_detail` shows the latest direct connection result. `PAIRED_REACHABLE` means the beacon was missing but the phone replied to the paired check, so no lock was requested for that gap. Check `--logs` if GNOME reports a lock differently from the monitor.
 
 The app has no Internet permission. It broadcasts a short tag derived from a shared random key and the current five-second time slot. The key is not sent over Bluetooth. A nearby observer can replay or relay a recent tag, so this is a convenience lock, never an unlock or authentication factor. Local scan faults reset arming where BlueZ reports them.
 
