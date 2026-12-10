@@ -5,6 +5,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -524,6 +525,7 @@ def doctor(config):
 
 
 def main():
+    logging.basicConfig(level=logging.INFO, format='[dynamic_lock] %(levelname)s: %(message)s')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', default=str(Path.home() / '.config/dynamic_lock/config'))
     parser.add_argument('--state')

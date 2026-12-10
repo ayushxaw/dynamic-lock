@@ -2,7 +2,7 @@
 
 Lock your Ubuntu GNOME laptop when you walk away with your phone. Dynamic Lock checks Bluetooth signal and waits until the laptop is idle. It sends one lock request per departure and re-arms when the phone comes back. Unlock your laptop normally, even if the phone is still away.
 
-**[Download the Android APK](https://github.com/ayushxaw/dynamic-lock/releases/download/companion-v0.2.2/dynamic-lock.apk)** · [Ubuntu release](https://github.com/ayushxaw/dynamic-lock/releases/tag/companion-v0.2.2) · [Android setup and troubleshooting](android/README.md)
+**[Download the Android APK](https://github.com/ayushxaw/dynamic-lock/releases/download/companion-v0.2.3/dynamic-lock.apk)** · [Ubuntu release](https://github.com/ayushxaw/dynamic-lock/releases/tag/companion-v0.2.3) · [Android setup and troubleshooting](android/README.md)
 
 The Android companion uses Bluetooth Low Energy (BLE) and works independently of Wi-Fi. It needs Android 12 or newer, BLE advertising support, and Ubuntu GNOME with BlueZ. Android system pairing, administrator access, and a cloud account are unnecessary.
 
@@ -12,7 +12,7 @@ The Android companion uses Bluetooth Low Energy (BLE) and works independently of
 2. Install the matching Ubuntu release:
 
    ```bash
-   git clone --branch companion-v0.2.2 https://github.com/ayushxaw/dynamic-lock.git
+   git clone --branch companion-v0.2.3 https://github.com/ayushxaw/dynamic-lock.git
    cd dynamic-lock
    bash install.sh
    ~/.local/bin/dynamic_lock.sh --setup-companion
@@ -24,7 +24,7 @@ The Android companion uses Bluetooth Low Energy (BLE) and works independently of
 
 Installation leaves automatic locking disabled. Once enabled, the service starts with your Ubuntu graphical session and waits for fresh nearby readings before arming. Keep Bluetooth presence running on the phone and restart it after a phone reboot. Use `--pause` before stopping the phone beacon if you plan to keep using the laptop.
 
-The current preview pairs Android app 0.2.0 with Ubuntu release `companion-v0.2.2`. If the phone goes out of beacon range before enough weak readings arrive, try the [optional paired Bluetooth check](android/README.md#optional-paired-bluetooth-cross-check). A real walk-away test with that check produced one lock request and re-armed after the phone returned. See the [verification record](VERIFICATION.md) for the limits of that test.
+The current preview pairs Android app 0.2.0 with Ubuntu release `companion-v0.2.3`, which adds a notification after you unlock from a confirmed Dynamic Lock event. If the phone goes out of beacon range before enough weak readings arrive, try the [optional paired Bluetooth check](android/README.md#optional-paired-bluetooth-cross-check). See the [verification record](VERIFICATION.md) for the physical test results and limitations.
 
 ## How the project evolved
 
@@ -61,7 +61,7 @@ Run the installer and monitor **as your normal desktop user**, without sudo. No 
 ## Set up app-free Bluetooth Classic
 
 ```bash
-git clone --branch companion-v0.2.2 https://github.com/ayushxaw/dynamic-lock.git
+git clone --branch companion-v0.2.3 https://github.com/ayushxaw/dynamic-lock.git
 cd dynamic-lock
 ./install.sh
 ```
@@ -140,7 +140,7 @@ IDLE_AFTER_SECONDS=1
 - `RSSI_STALE_SECONDS` (10–60) expires evidence to **unknown**, never to departure. It must be at least twice `POLL_SECONDS` (2–10).
 - `AWAY_CONFIRM_SECONDS` (10–300) and `RETURN_CONFIRM_SECONDS` (1–60) require continuous qualifying observations. Faults and the threshold gap cancel timers.
 - `IDLE_AFTER_SECONDS` (0–3600) uses GNOME idle time. The default is one second; `0` still requires the idle API to respond.
-- `LOCK_CMD`, if set, is parsed into an executable and arguments without a shell. It has a one-second execution budget so sensor evidence stays fresh. GNOME’s explicit `Lock` method is always requested afterward, and its result and active state must both confirm success. Prefer the built-in GNOME method.
+- `LOCK_CMD`, if set, runs an executable with arguments and a one-second time limit. Where the departure evidence is still fresh, the monitor follows with a GNOME lock request. It verifies a real lock using the graphical session's lock state when available. Prefer the built-in GNOME method.
 - `RSSI_DROP_DB` and older GSConnect settings are reported as obsolete and ignored; their units/values are **not converted**. Remove them yourself after reviewing the new defaults.
 
 Config is data, never sourced or evaluated. Invalid values and duplicate settings fail with a diagnostic rather than silently activating different behavior. Restart an already enabled service after editing valid settings; restart clears all arming evidence.
@@ -181,6 +181,7 @@ while the monitor is running and unpaused.
 - **Phone Bluetooth off does not lock:** first confirm the monitor had reached `NEAR_ARMED`. Inspect the reason shown in dry-run/status. Refusal or an unavailable measurement deliberately inhibits locking; only repeated remote timeouts with a healthy local controller establish absence. Record the actual behavior before enabling.
 - **Bluetooth off on the laptop or BlueZ restart:** the monitor inhibits locking and retries automatically. It must obtain new nearby readings before re-arming.
 - **Idle or lock API unavailable:** run from the GNOME graphical session. Check screen-lock settings, `--doctor`, and the journal. A successful command exit alone is not recorded as a successful lock.
+- **No notification after unlocking:** check GNOME's notification list and `--logs`. The monitor records whether GNOME accepted the message. GNOME settings determine whether it shows a banner. Notification requires a verified lock transition.
 - **Already running:** stop the service with `--disable`, or stop the existing foreground diagnostic. The application never opens competing sensor connections.
 - **No service status after installation:** expected; run diagnostics first, then explicitly `--enable`.
 

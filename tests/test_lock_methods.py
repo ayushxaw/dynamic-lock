@@ -132,10 +132,24 @@ class LockNotificationTests(unittest.TestCase):
         self.desktop._locked_hint = lambda _path, callback: callback(False)
         self.desktop.call = lambda dest, path, interface, method, callback: callback(())
         with patch('dynamic_lock_desktop.lock_settings_problem', return_value=None), \
-                patch('dynamic_lock_desktop.time.monotonic', side_effect=(0, 4)):
+                patch('dynamic_lock_desktop.time.monotonic', side_effect=(0, 7)):
             self.desktop.lock('', lambda: True, self.result)
         self.result.assert_called_once_with(False)
         self.system_bus.signal_subscribe.assert_not_called()
+
+    def test_temporary_unavailable_hint_does_not_end_verification_early(self):
+        states = iter((False, None, True, True))
+        self.desktop._locked_hint = lambda _path, callback: callback(next(states))
+        self.desktop.active = Mock()
+        self.desktop.call = lambda dest, path, interface, method, callback: callback(())
+        with patch('dynamic_lock_desktop.lock_settings_problem', return_value=None), \
+                patch('dynamic_lock_desktop.time.monotonic', side_effect=(0, 1)), \
+                patch('dynamic_lock_desktop.GLib.timeout_add') as retry:
+            self.desktop.lock('', lambda: True, self.result)
+            self.result.assert_not_called()
+            retry.call_args.args[1]()
+        self.result.assert_called_once_with(True)
+        self.desktop.active.assert_not_called()
 
 
 class CustomHelperIntegrationTests(unittest.TestCase):

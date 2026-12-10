@@ -1,5 +1,6 @@
 """Nonblocking GNOME idle, lock verification, and desktop notifications."""
 
+import logging
 import shlex
 import time
 
@@ -13,6 +14,7 @@ LOGIN = 'org.freedesktop.login1'
 LOGIN_SESSION = LOGIN + '.Session'
 PROPERTIES = 'org.freedesktop.DBus.Properties'
 NOTIFICATIONS = 'org.freedesktop.Notifications'
+LOG = logging.getLogger(__name__)
 
 
 def lock_settings_problem():
@@ -82,12 +84,18 @@ class Desktop:
         if self.unlock_subscription is not None:
             return
 
+        def notified(reply):
+            if reply and type(reply[0]) is int and reply[0] > 0:
+                LOG.info('GNOME accepted the Dynamic Lock notification.')
+            else:
+                LOG.warning('The desktop did not accept the Dynamic Lock notification.')
+
         def unlocked(locked):
             if locked is not False or self.unlock_subscription != subscription:
                 return
             self.close()
             self.call(NOTIFICATIONS, '/org/freedesktop/Notifications', NOTIFICATIONS,
-                      'Notify', lambda _: None, GLib.Variant('(susssasa{sv}i)', (
+                      'Notify', notified, GLib.Variant('(susssasa{sv}i)', (
                           'Dynamic Lock', 0, 'system-lock-screen-symbolic',
                           'Laptop locked by Dynamic Lock',
                           'Your phone’s Bluetooth signal indicated it was away.', [], {}, -1)))
@@ -126,19 +134,24 @@ class Desktop:
             if not check_hint and not acknowledged:
                 finish(False)
                 return
-            deadline = time.monotonic() + 3
+            deadline = time.monotonic() + (6 if check_hint else 3)
+            readable_hint = False
 
             def check():
                 if completed:
                     return GLib.SOURCE_REMOVE
 
-                def result(active):
-                    if active is True:
+                def result(locked):
+                    nonlocal readable_hint
+                    if check_hint and locked is not None:
+                        readable_hint = True
+                    if locked is True:
                         finish(True, session if check_hint else None)
-                    elif active is None and check_hint and acknowledged:
-                        self.active(lambda value: finish(value is True))
                     elif time.monotonic() >= deadline:
-                        finish(False)
+                        if check_hint and not readable_hint and acknowledged:
+                            self.active(lambda value: finish(value is True))
+                        else:
+                            finish(False)
                     else:
                         GLib.timeout_add(200, check)
                 if check_hint:
