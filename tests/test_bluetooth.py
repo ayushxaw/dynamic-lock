@@ -3,7 +3,7 @@ import socket
 import struct
 import unittest
 from dataclasses import replace
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from dynamic_lock_bluetooth import (
     ConnectionSensor, LinkLost, Sample, SensorError, Target, command_response,
@@ -281,6 +281,19 @@ class OutboundReconnectTests(unittest.TestCase):
         links[0].close.assert_called_once()
         links[1].close.assert_called_once()
         links[2].close.assert_not_called()
+
+    def test_companion_reachability_requires_authenticated_channel_but_not_rssi_or_sdp(self):
+        sensor = self.sensor()
+        link = self.link()
+        sensor._hci = MagicMock()
+        sensor._handle = Mock(return_value=3)
+        with patch('dynamic_lock_bluetooth.socket.socket', return_value=link):
+            self.assertEqual(sensor.reachability().kind, 'reachable')
+        sensor._handle.assert_called_once()
+        sensor._rssi.assert_not_called()
+        link.send.assert_not_called()
+        link.close.assert_called_once()
+        self.assertIsNone(sensor.link)
 
     def test_closed_channel_opens_a_new_outbound_channel_automatically(self):
         sensor = self.sensor()

@@ -103,6 +103,52 @@ class MonitorTests(unittest.TestCase):
             self.assertEqual(m.counts['lock_decisions'], 1)
             self.assertTrue(m.machine.locked_once)
 
+    def test_fast_departure_keeps_arm_during_first_paired_check_but_starts_new_timer(self):
+        m = self.monitor
+        m.backend = 'companion'
+        m.classic_target = Mock()
+        m.worker.sensor.has_recent_proof.return_value = True
+        m.worker.submit.return_value = False  # First paired query is still running.
+        m.desktop.idle.side_effect = lambda callback: callback(2000)
+        for now in (0, 5000, 10000):
+            m.machine.observe(0, now)
+        m.last_tick = 20
+        loss = Sample('corroborated_absent', 'Paired check confirmed loss.')
+        with patch('dynamic_lock_monitor.time.monotonic', return_value=24) as clock, \
+                patch('dynamic_lock_monitor.sleep_offset', return_value=m.sleep_delta), \
+                patch('dynamic_lock_monitor.lock_settings_problem', return_value=None):
+            m._received(Sample('pending', 'Waiting for the next beacon.'))
+            clock.return_value = 26  # Normal 15-second sample deadline has passed.
+            m._tick()
+            self.assertTrue(m.machine.armed)
+            self.assertFalse(m._guard(m.worker.generation))
+            self.assertIsNone(m.machine.away_since)
+            self.assertEqual(m.counts['lock_decisions'], 0)
+            clock.return_value = 28
+            m._received(loss)
+            self.assertEqual(m.machine.away_since, 28000)
+            for now in range(33, 59, 5):
+                clock.return_value = now
+                m._received(loss)
+            self.assertEqual(m.counts['lock_decisions'], 1)
+
+    def test_first_paired_check_cannot_keep_old_arming_indefinitely(self):
+        m = self.monitor
+        m.backend = 'companion'
+        m.classic_target = Mock()
+        m.worker.sensor.has_recent_proof.return_value = True
+        m.worker.submit.return_value = False
+        for now in (0, 5000, 10000):
+            m.machine.observe(0, now)
+        m.last_tick = 32
+        with patch('dynamic_lock_monitor.time.monotonic', return_value=38), \
+                patch('dynamic_lock_monitor.sleep_offset', return_value=m.sleep_delta):
+            m._tick()
+            self.assertFalse(m.machine.armed)
+            m._received(Sample('corroborated_absent', 'Late first check.'))
+            self.assertIsNone(m.machine.away_since)
+            self.assertEqual(m.counts['lock_decisions'], 0)
+
     def test_late_idle_result_after_adapter_loss_cannot_lock(self):
         self.arm_and_depart()
         m = self.monitor
