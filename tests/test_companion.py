@@ -93,3 +93,14 @@ class PairedCrossCheckTests(unittest.TestCase):
         self.sensor.verified_at -= 91
         self.assertEqual(self.sensor.sample(), self.missing)
         self.assertEqual(self.classic.sample.call_count, 1)
+
+    def test_departure_during_regular_refresh_does_not_discard_recent_proof(self):
+        self.establish()
+        verified = self.sensor.verified_at
+        self.sensor.next_check = 0
+        self.classic.sample.return_value = self.timeout
+        self.beacon.sample.return_value = self.near
+        self.assertEqual(self.sensor.sample(), self.near)
+        self.assertEqual(self.sensor.verified_at, verified)
+        self.beacon.sample.return_value = self.missing
+        self.assertEqual(self.sensor.sample().kind, 'corroborated_absent')

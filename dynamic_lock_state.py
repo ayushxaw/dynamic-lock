@@ -64,7 +64,7 @@ class PresenceMachine:
         self.state = 'PAIRED_REACHABLE' if self.armed else 'WAITING_FOR_NEAR'
         self.reason = reason
 
-    def accept(self, kind, now_ms, rssi=None, reason=''):
+    def accept(self, kind, now_ms, rssi=None, reason='', *, paired_handoff=False):
         valid_kinds = ('connected', 'disconnected') if self.connection_mode else ('measured', 'absent')
         if kind not in valid_kinds or (kind == 'measured' and
                 (type(rssi) is not int or not -127 <= rssi <= 126)):
@@ -76,7 +76,12 @@ class PresenceMachine:
                 self.unknown('Duplicate or out-of-order reading; fresh arming required.')
                 return self.state
             if gap > self.stale_ms:
-                self.unknown('Readings expired; fresh arming required.')
+                if paired_handoff and kind == 'absent':
+                    # Keep the arm, but count only the new paired check
+                    # towards departure. Expired readings never count.
+                    self._cancel_away()
+                else:
+                    self.unknown('Readings expired; fresh arming required.')
         self.last_sample_at = now_ms
         self.kind = kind
         self.raw = rssi if kind == 'measured' else None

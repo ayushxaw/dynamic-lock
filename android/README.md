@@ -16,7 +16,7 @@ In beacon-only mode, the laptop locks only on sustained weak authenticated readi
 
 If the beacon disappears before enough weak readings arrive, pair the **same Android phone** in Ubuntu's Bluetooth settings and set `COMPANION_CLASSIC_ADDRESS` to that paired address in `~/.config/dynamic_lock/config`. The app key is still required. Start a dry run with both signals available nearby, then do separate desk and walk-away checks. The address stays private and is cleared if you set up a companion key again.
 
-Once an encrypted paired connection has worked with a nearby beacon, repeated direct connection timeouts with a healthy controller can corroborate beacon loss. A paired reply cancels the departure, and local Bluetooth faults clear the evidence. This may lock farther away than beacon RSSI alone, and phones without reliable paired Classic Bluetooth support should leave the setting blank.
+Once an encrypted paired connection has worked with a nearby beacon, repeated direct connection timeouts with a healthy controller can corroborate beacon loss. After a fast exit, an already armed monitor gives the first paired check a short grace period to finish. It still starts the departure timer only after confirming loss. A paired reply cancels departure, and local Bluetooth faults clear the evidence. This may lock farther away than beacon RSSI alone, and phones without reliable paired Classic Bluetooth support should leave the setting blank.
 
 In `--status`, look for `paired_check: verified recently` alongside `NEAR_ARMED` before a walk-away test. `PAIRED_REACHABLE` means the beacon was missing but the phone replied to the paired check, so no lock was requested for that gap. Check `--logs` if GNOME reports a lock differently from the monitor.
 

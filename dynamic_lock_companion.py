@@ -136,6 +136,10 @@ class PairedCrossCheck:
         finally:
             self.classic.close()
 
+    def has_recent_proof(self, now):
+        verified_at = self.verified_at
+        return verified_at is not None and 0 <= now - verified_at <= self.proof_lifetime
+
     def sample(self):
         beacon = self.beacon.sample()
         now = time.monotonic()
@@ -145,15 +149,19 @@ class PairedCrossCheck:
         elif beacon.kind == 'measured' and beacon.rssi >= self.near_threshold and now >= self.next_check:
             self.next_check = now + 30
             check = self._query_phone()
-            self.verified_at = time.monotonic() if check.kind == 'measured' else None
+            if check.kind == 'measured':
+                self.verified_at = time.monotonic()
+            elif check.kind != 'absent':
+                self.verified_at = None
+            # A healthy timeout can be the start of departure. Keep a still
+            # valid previous reply so the next check can corroborate the loss.
             # The optional check must not turn a fresh phone beacon into absence.
             if time.monotonic() - now >= 3:
                 latest = self.beacon.sample()
                 if latest.kind == 'unknown':
                     self.verified_at = None
                 return latest
-        elif (beacon.kind == 'absent' and self.verified_at is not None
-              and now - self.verified_at <= self.proof_lifetime):
+        elif beacon.kind == 'absent' and self.has_recent_proof(now):
             check = self._query_phone()
             if check.kind == 'measured':
                 self.verified_at = time.monotonic()
