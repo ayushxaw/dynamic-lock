@@ -186,3 +186,11 @@ lock request, GNOME and logind reported the session locked, and no second
 request was sent before a nearby return re-armed it. The monitor logged
 `LOCK_UNCONFIRMED` despite the actual lock. Longer desk tests, additional
 phone models and battery behavior are still unverified.
+
+For Ubuntu 0.2.3, the installed notification prototype recorded confirmed
+locks in the journal as well as requests it could not confirm. The final
+build waits longer for logind to report a lock and records whether GNOME
+accepted the notification on unlock. All 115 automated tests passed.
+GNOME accepted a test notification sent from a user service with simulated
+unlock state. The test did not lock the laptop, and a new physical walk-away
+and unlock test with this build remains open.
