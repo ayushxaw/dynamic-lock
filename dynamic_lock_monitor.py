@@ -34,6 +34,9 @@ DEVICE = 'org.bluez.Device1'
 ADAPTER = 'org.bluez.Adapter1'
 PROPERTIES = 'org.freedesktop.DBus.Properties'
 OBJECT_MANAGER = 'org.freedesktop.DBus.ObjectManager'
+# The first Classic check can take a full remote page timeout plus local
+# controller and BlueZ checks. This grace is only for handing off the arm.
+PAIRED_HANDOFF_GRACE_MS = 12000
 
 
 def milliseconds():
@@ -291,7 +294,8 @@ class Monitor:
             self.machine.retain_presence(now * 1000, sample.reason)
         else:
             kind = 'absent' if sample.kind == 'corroborated_absent' else sample.kind
-            self.machine.accept(kind, now * 1000, sample.rssi, sample.reason)
+            handoff = sample.kind == 'corroborated_absent' and self._can_wait_for_paired_check(now)
+            self.machine.accept(kind, now * 1000, sample.rssi, sample.reason, paired_handoff=handoff)
         self.faults = min(4, self.faults + 1) if sample.kind == 'unknown' else 0
         delay = min(30, self.config['POLL_SECONDS'] * 2 ** max(0, self.faults - 1))
         # Keep the normal cadence relative to sample start; slow operations never
@@ -303,6 +307,13 @@ class Monitor:
             self.log(f'Sample: {sample.kind}{signal}; {sample.reason}')
         self._decide()
         self._status()
+
+    def _can_wait_for_paired_check(self, now):
+        last = self.machine.last_sample_at
+        return (self.classic_target is not None and self.machine.armed
+                and self.machine.away_kind != 'absent' and last is not None
+                and 0 < now * 1000 - last <= self.machine.stale_ms + PAIRED_HANDOFF_GRACE_MS
+                and self.worker.sensor.has_recent_proof(now))
 
     def _guard(self, generation):
         return (generation == self.worker.generation and not self.stopping and not self.paused
@@ -387,10 +398,10 @@ class Monitor:
             status.update(self.worker.sensor.connection_status())
         elif self.classic_target is not None:
             sensor = self.worker.sensor
-            verified_at = sensor.verified_at
-            status['paired_check'] = ('verified recently' if verified_at is not None
-                                      and time.monotonic() - verified_at <= sensor.proof_lifetime
+            status['paired_check'] = ('verified recently' if sensor.has_recent_proof(time.monotonic())
                                       else 'waiting for a verified reply alongside a nearby beacon')
+            if sensor.last_check is not None:
+                status['paired_check_detail'] = sensor.last_check.reason
         try:
             temporary = str(self.state_path) + '.tmp'
             with open(temporary, 'w', encoding='utf-8') as output:
@@ -412,7 +423,13 @@ class Monitor:
         elif now >= self.next_sample:
             if self.worker.submit(self._received):
                 self.next_sample = now + self.config['POLL_SECONDS']
-        self.machine.tick(milliseconds(), False)
+        now_ms = now * 1000
+        if ((self.health == 'pending' or self.worker.busy)
+                and self._can_wait_for_paired_check(now)
+                and now_ms - self.machine.last_sample_at > self.machine.stale_ms):
+            self.inhibited = 'Checking whether the paired phone is still reachable. No lock on stale readings.'
+        else:
+            self.machine.tick(now_ms, False)
         self._status()
         return GLib.SOURCE_CONTINUE
 
